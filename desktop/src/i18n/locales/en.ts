@@ -5196,6 +5196,8 @@ Row 9, all 8 cells: continuing from straight down, turning left through lower-le
   'h5Settings.disconnect': "Disconnect",
   'h5Settings.disconnectBody': "This phone forgets the computer and its access token. Scan the QR code on the computer again to reconnect.",
   'h5Settings.activeProvider': "Model provider",
+  'h5Settings.capabilities': "Capabilities",
+  'h5Settings.capabilitiesHint': "Manage MCP servers, skills, plugins, agents and memory on the connected computer.",
   'h5Settings.desktopOnly': "Change on the computer",
   'h5Settings.desktopOnlyHint': "These settings act on the computer itself, so only the computer can change them.",
   'h5Settings.allSettings': "All settings",

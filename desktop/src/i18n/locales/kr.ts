@@ -5199,6 +5199,8 @@ export const kr: Record<TranslationKey, string> = {
   'h5Settings.disconnect': "연결 해제",
   'h5Settings.disconnectBody': "이 휴대폰은 컴퓨터와 액세스 토큰을 잊습니다. 다시 연결하려면 컴퓨터의 QR 코드를 다시 스캔하세요.",
   'h5Settings.activeProvider': "모델 제공자",
+  'h5Settings.capabilities': "기능 관리",
+  'h5Settings.capabilitiesHint': "연결된 컴퓨터의 MCP, 스킬, 플러그인, 에이전트 및 메모리를 관리합니다.",
   'h5Settings.desktopOnly': "컴퓨터에서 변경",
   'h5Settings.desktopOnlyHint': "이 설정은 컴퓨터 자체에 적용되므로 컴퓨터에서만 변경할 수 있습니다.",
   'h5Settings.allSettings': "전체 설정",

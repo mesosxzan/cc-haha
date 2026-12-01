@@ -16,11 +16,25 @@ vi.mock('../ActivitySettings', () => ({
   ActivitySettings: ({ browserMode }: { browserMode?: boolean }) => <div>{browserMode ? 'Connected personal homepage' : 'Editable personal homepage'}</div>,
 }))
 
+// The capability panels fetch on mount through their stores; mock them the
+// same way as ActivitySettings so these tests stay about navigation.
+vi.mock('../McpSettings', () => ({ McpSettings: () => <div>MCP panel</div> }))
+vi.mock('./SkillSettings', () => ({ SkillSettings: () => <div>Skills panel</div> }))
+vi.mock('./PluginSettings', () => ({ PluginSettings: () => <div>Plugins panel</div> }))
+vi.mock('@/components/settings/AgentManager', () => ({ AgentManager: () => <div>Agents panel</div> }))
+vi.mock('../MemorySettings', () => ({ MemorySettings: () => <div>Memory panel</div> }))
+
+let publicAccess = false
+vi.mock('@/lib/publicAccessRuntime', () => ({
+  isPublicAccessRuntime: () => publicAccess,
+}))
+
 const saved: SavedProvider = {
   id: 'fixture-provider', name: 'Fixture provider', presetId: 'custom', baseUrl: 'https://fixture.example', apiKey: '', apiFormat: 'anthropic',
   models: { main: 'fixture-model', haiku: 'fixture-model', sonnet: 'fixture-model', opus: 'fixture-model' },
 }
 beforeEach(() => {
+  publicAccess = false
   useSettingsStore.setState({ locale: 'en', outputStyle: 'default', responseLanguage: '', effortLevel: 'high', currentModel: { id: 'fixture-model', name: 'Fixture model', context: '', description: '', supportedReasoningEfforts: ['low', 'high'] } })
   useUIStore.setState({ activeSettingsTab: 'providers', pendingSettingsTab: null })
   useProviderStore.setState({ providers: [saved], activeId: null, hasLoadedProviders: true })
@@ -47,9 +61,50 @@ it('shows one grouped list: connection, provider, phone-editable preferences, an
   await waitFor(() => expect(effort).toHaveBeenCalledWith('low'))
   expect(screen.queryByLabelText(/ngrok Authtoken/)).not.toBeInTheDocument()
   // The computer-only settings are listed so the phone knows they exist, and
-  // offer nothing to press.
+  // offer nothing to press. The five capability panels moved out of this group
+  // into their own navigable section.
+  const desktopOnly = screen.getByTestId('h5-settings-desktop-only')
+  expect(desktopOnly).toHaveTextContent('IM Adapters')
+  expect(desktopOnly).toHaveTextContent('Voice Input')
+  expect(desktopOnly).not.toHaveTextContent('MCP')
+  expect(within(desktopOnly).queryAllByRole('button')).toHaveLength(0)
+})
+
+it.each([
+  ['mcp', 'MCP panel'],
+  ['skills', 'Skills panel'],
+  ['plugins', 'Plugins panel'],
+  ['agents', 'Agents panel'],
+  ['memory', 'Memory panel'],
+] as const)('opens the %s capability panel from the list and comes back', (page, panelText) => {
+  render(<H5Settings />)
+  fireEvent.click(screen.getByTestId(`h5-settings-${page}`))
+  const subpage = screen.getByTestId('h5-settings-subpage')
+  expect(within(subpage).getByText(panelText)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'All settings' }))
+  expect(screen.getByTestId(`h5-settings-${page}`)).toBeInTheDocument()
+})
+
+it('honours a deep link to a capability panel without changing the remembered desktop settings section', () => {
+  useUIStore.setState({ activeSettingsTab: 'general', pendingSettingsTab: 'mcp' })
+  render(<H5Settings />)
+  expect(screen.getByText('MCP panel')).toBeInTheDocument()
+  expect(useUIStore.getState().pendingSettingsTab).toBeNull()
+  expect(useUIStore.getState().activeSettingsTab).toBe('general')
+})
+
+it('keeps the capability panels locked on the public tunnel where the server denies them', () => {
+  publicAccess = true
+  useUIStore.setState({ pendingSettingsTab: 'mcp' })
+  render(<H5Settings />)
+  expect(screen.queryByTestId('h5-settings-mcp')).not.toBeInTheDocument()
+  expect(screen.queryByText('MCP panel')).not.toBeInTheDocument()
   const desktopOnly = screen.getByTestId('h5-settings-desktop-only')
   expect(desktopOnly).toHaveTextContent('MCP')
+  expect(desktopOnly).toHaveTextContent('Skills')
+  expect(desktopOnly).toHaveTextContent('Plugins')
+  expect(desktopOnly).toHaveTextContent('Agents')
+  expect(desktopOnly).toHaveTextContent('Memory')
   expect(within(desktopOnly).queryAllByRole('button')).toHaveLength(0)
 })
 it('explains thinking mode and Ultracode on the browser settings list too', () => {

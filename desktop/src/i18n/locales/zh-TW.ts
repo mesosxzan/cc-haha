@@ -5196,6 +5196,8 @@ export const zh: Record<TranslationKey, string> = {
   'h5Settings.disconnect': "中斷連線",
   'h5Settings.disconnectBody': "這支手機會忘記這台電腦和存取權杖。要重新連線，請在電腦上再掃一次 QR 碼。",
   'h5Settings.activeProvider': "模型提供商",
+  'h5Settings.capabilities': "功能管理",
+  'h5Settings.capabilitiesHint': "管理已連線電腦上的 MCP、技能、外掛、智能體與記憶。",
   'h5Settings.desktopOnly': "需在電腦上修改",
   'h5Settings.desktopOnlyHint': "這些設定作用於電腦本身，只能在電腦上修改。",
   'h5Settings.allSettings': "全部設定",

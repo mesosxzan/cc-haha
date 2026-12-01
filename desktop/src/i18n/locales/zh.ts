@@ -5194,6 +5194,8 @@ export const zh: Record<TranslationKey, string> = {
   'h5Settings.disconnect': "断开连接",
   'h5Settings.disconnectBody': "这台手机会忘掉这台电脑和访问令牌。要重新连接，请在电脑上再扫一次二维码。",
   'h5Settings.activeProvider': "模型提供商",
+  'h5Settings.capabilities': "功能管理",
+  'h5Settings.capabilitiesHint': "管理已连接电脑上的 MCP、技能、插件、智能体与记忆。",
   'h5Settings.desktopOnly': "需在电脑上修改",
   'h5Settings.desktopOnlyHint': "这些设置作用于电脑本身，只能在电脑上修改。",
   'h5Settings.allSettings': "全部设置",

@@ -5197,6 +5197,8 @@ export const jp: Record<TranslationKey, string> = {
   'h5Settings.disconnect': "切断",
   'h5Settings.disconnectBody': "このスマホはパソコンとアクセストークンを忘れます。再接続するにはパソコンの QR コードをもう一度読み取ってください。",
   'h5Settings.activeProvider': "モデルプロバイダー",
+  'h5Settings.capabilities': "機能管理",
+  'h5Settings.capabilitiesHint': "接続中のパソコンの MCP、スキル、プラグイン、エージェント、メモリを管理します。",
   'h5Settings.desktopOnly': "パソコンで変更",
   'h5Settings.desktopOnlyHint': "これらの設定はパソコン自体に作用するため、パソコンでのみ変更できます。",
   'h5Settings.allSettings': "すべての設定",

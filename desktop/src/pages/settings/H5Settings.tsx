@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Lock, Server, Unplug, UserRound } from 'lucide-react'
+import { BookOpen, Bot, Box, ChevronLeft, ChevronRight, Lock, Plug, Puzzle, Server, Unplug, UserRound, type LucideIcon } from 'lucide-react'
 import { useTranslation, type TranslationKey } from '@/i18n'
 import { useUIStore } from '@/stores/uiStore'
 import { useProviderStore } from '@/stores/providerStore'
@@ -7,30 +7,49 @@ import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/settin
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { clearStoredH5Connection, getServerBaseUrl } from '@/lib/desktopRuntime'
+import { isPublicAccessRuntime } from '@/lib/publicAccessRuntime'
 import { ProviderSettings } from './ProviderSettings'
 import { H5GeneralSettings } from './H5GeneralSettings'
 import { ActivitySettings } from '../ActivitySettings'
+import { McpSettings } from '../McpSettings'
+import { MemorySettings } from '../MemorySettings'
+import { AgentManager } from '@/components/settings/AgentManager'
+import { SkillSettings } from './SkillSettings'
+import { PluginSettings } from './PluginSettings'
 
-type DetailPage = 'providers' | 'activity' | null
-const detailPage = (tab: string | null): DetailPage => tab === 'providers' || tab === 'activity' ? tab : null
+type DetailPage = 'providers' | 'activity' | 'mcp' | 'skills' | 'plugins' | 'agents' | 'memory' | null
+
+const CAPABILITY_ROWS = [
+  { page: 'mcp', icon: Plug, label: 'settings.tab.mcp' },
+  { page: 'skills', icon: Box, label: 'settings.tab.skills' },
+  { page: 'plugins', icon: Puzzle, label: 'settings.tab.plugins' },
+  { page: 'agents', icon: Bot, label: 'settings.tab.agents' },
+  { page: 'memory', icon: BookOpen, label: 'settings.tab.memory' },
+] as const satisfies readonly { page: Exclude<DetailPage, null>; icon: LucideIcon; label: TranslationKey }[]
+
+const detailPage = (tab: string | null): DetailPage => {
+  if (tab === 'providers' || tab === 'activity') return tab
+  const capability = CAPABILITY_ROWS.find((row) => row.page === tab)
+  // The public tunnel's server allowlist still locks these capabilities;
+  // opening them there would only render panels whose every fetch 403s.
+  if (capability && !isPublicAccessRuntime()) return capability.page
+  return null
+}
 
 /**
  * The settings a computer keeps that a phone can see but not change: they
- * touch the computer itself (its MCP servers, its screen, its H5 door), so the
+ * touch the computer itself (its screen, its H5 door, its IM bots), so the
  * server only lets the computer edit them. Listing them says they exist and
  * where to change them, instead of leaving the phone unaware of them.
  */
 const DESKTOP_ONLY_SETTINGS: TranslationKey[] = [
   'settings.tab.h5Access',
-  'settings.tab.mcp',
-  'settings.tab.skills',
-  'settings.tab.plugins',
-  'settings.tab.agents',
-  'settings.tab.memory',
   'settings.tab.adapters',
   'settings.tab.computerUse',
   'settings.tab.voice',
 ]
+
+const CAPABILITY_LOCKED_SETTINGS: TranslationKey[] = CAPABILITY_ROWS.map((row) => row.label)
 
 /**
  * Settings on a phone or tablet: one grouped list, everything visible. Which
@@ -82,7 +101,13 @@ export function H5Settings() {
         </div>
         <div className="scrollbar-autohide min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 md:px-8 md:py-6">
           <div className="mx-auto w-full max-w-[960px]">
-            {page === 'providers' ? <ProviderSettings browserMode /> : <ActivitySettings browserMode />}
+            {page === 'providers' && <ProviderSettings browserMode />}
+            {page === 'activity' && <ActivitySettings browserMode />}
+            {page === 'mcp' && <McpSettings />}
+            {page === 'skills' && <SkillSettings />}
+            {page === 'plugins' && <PluginSettings />}
+            {page === 'agents' && <AgentManager />}
+            {page === 'memory' && <MemorySettings />}
           </div>
         </div>
       </div>
@@ -158,11 +183,31 @@ export function H5Settings() {
           </SettingsGroup>
         </SettingsSection>
 
+        {!isPublicAccessRuntime() && (
+          <SettingsSection title={t('h5Settings.capabilities')} description={t('h5Settings.capabilitiesHint')}>
+            <SettingsGroup>
+              {CAPABILITY_ROWS.map(({ page: capabilityPage, icon: Icon, label }) => (
+                <button
+                  key={capabilityPage}
+                  type="button"
+                  data-testid={`h5-settings-${capabilityPage}`}
+                  onClick={() => setPage(capabilityPage)}
+                  className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-border-focus)] active:bg-[var(--color-surface-hover)]"
+                >
+                  <Icon size={18} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-[var(--color-text-secondary)]" />
+                  <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--color-text-primary)]">{t(label)}</span>
+                  <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-[var(--color-text-tertiary)]" />
+                </button>
+              ))}
+            </SettingsGroup>
+          </SettingsSection>
+        )}
+
         <H5GeneralSettings />
 
         <SettingsSection title={t('h5Settings.desktopOnly')} description={t('h5Settings.desktopOnlyHint')}>
           <SettingsGroup data-testid="h5-settings-desktop-only">
-            {DESKTOP_ONLY_SETTINGS.map((key) => (
+            {(isPublicAccessRuntime() ? [...CAPABILITY_LOCKED_SETTINGS, ...DESKTOP_ONLY_SETTINGS] : DESKTOP_ONLY_SETTINGS).map((key) => (
               <div key={key} className="flex min-h-11 items-center gap-3 px-4 text-[14px] text-[var(--color-text-tertiary)]">
                 <span className="min-w-0 flex-1 truncate">{t(key)}</span>
                 <Lock size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0" />

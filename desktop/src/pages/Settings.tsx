@@ -21,16 +21,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useTranslation, type TranslationKey } from '../i18n'
-import { SettingsPageHeader } from '@/components/settings/SettingsSection'
 import { Kbd } from '@/components/ui/Kbd'
 import { SearchField } from '@/components/ui/SearchField'
 import { AdapterSettings } from './AdapterSettings'
-import { useSkillStore } from '../stores/skillStore'
-import { SkillList } from '../components/skills/SkillList'
-import { SkillDetail } from '../components/skills/SkillDetail'
-import { usePluginStore } from '../stores/pluginStore'
-import { PluginList } from '../components/plugins/PluginList'
-import { PluginDetail } from '../components/plugins/PluginDetail'
+import { SkillSettings } from './settings/SkillSettings'
+import { PluginSettings } from './settings/PluginSettings'
 import { ComputerUseSettings } from './ComputerUseSettings'
 import { McpSettings } from './McpSettings'
 import { TerminalSettings } from './TerminalSettings'
@@ -304,55 +299,5 @@ function TabButton({ icon: Icon, label, active, onClick }: { icon: LucideIcon; l
       />
       <span className="min-w-0 truncate">{label}</span>
     </button>
-  )
-}
-
-// ─── Skill Settings ──────────────────────────────────────
-
-function SkillSettings() {
-  const selectedSkill = useSkillStore((s) => s.selectedSkill)
-  const t = useTranslation()
-
-  if (selectedSkill) {
-    return (
-      <div className="w-full min-w-0">
-        <SkillDetail />
-      </div>
-    )
-  }
-
-  return (
-    <div className="w-full min-w-0">
-      <SettingsPageHeader
-        title={t('settings.tab.skills')}
-        description={t('settings.skills.description')}
-        className="mb-5"
-      />
-      <SkillList />
-    </div>
-  )
-}
-
-function PluginSettings() {
-  const selectedPlugin = usePluginStore((s) => s.selectedPlugin)
-  const t = useTranslation()
-
-  if (selectedPlugin) {
-    return (
-      <div className="w-full min-w-0">
-        <PluginDetail />
-      </div>
-    )
-  }
-
-  return (
-    <div className="w-full min-w-0">
-      <SettingsPageHeader
-        title={t('settings.tab.plugins')}
-        description={t('settings.plugins.description')}
-        className="mb-5"
-      />
-      <PluginList />
-    </div>
   )
 }
