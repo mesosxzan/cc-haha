@@ -35,6 +35,10 @@ const terminalMocks = vi.hoisted(() => {
   }
   return {
     available: false,
+    native: true,
+    remotePlatform: null as string | null,
+    availabilityListeners: new Set<() => void>(),
+    refreshAvailability: vi.fn(),
     terminalInstance,
     fitInstance,
     spawn: vi.fn(),
@@ -61,6 +65,13 @@ vi.mock('@xterm/addon-fit', () => ({
 vi.mock('../api/terminal', () => ({
   terminalApi: {
     isAvailable: () => terminalMocks.available,
+    isNative: () => terminalMocks.native,
+    getRemoteAvailability: () => ({ available: terminalMocks.available, platform: terminalMocks.remotePlatform }),
+    refreshAvailability: terminalMocks.refreshAvailability,
+    onAvailabilityChange: (listener: () => void) => {
+      terminalMocks.availabilityListeners.add(listener)
+      return () => { terminalMocks.availabilityListeners.delete(listener) }
+    },
     spawn: terminalMocks.spawn,
     write: terminalMocks.write,
     resize: terminalMocks.resize,
@@ -90,6 +101,14 @@ describe('TerminalSettings', () => {
       setDesktopTerminal: vi.fn().mockResolvedValue(undefined),
     })
     terminalMocks.available = false
+    terminalMocks.native = true
+    terminalMocks.remotePlatform = null
+    terminalMocks.availabilityListeners.clear()
+    terminalMocks.refreshAvailability.mockReset()
+    terminalMocks.refreshAvailability.mockImplementation(async () => ({
+      available: terminalMocks.available,
+      platform: terminalMocks.remotePlatform,
+    }))
     terminalMocks.spawn.mockReset()
     terminalMocks.write.mockReset()
     terminalMocks.resize.mockReset()
@@ -651,11 +670,7 @@ describe('TerminalSettings', () => {
   })
 
   it('shows Windows-only startup shell controls in settings mode', () => {
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      platform: 'Win32',
-      userAgent: 'Windows',
-    })
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
 
     render(<TerminalSettings showPreferences />)
 
@@ -726,5 +741,67 @@ describe('TerminalSettings', () => {
         extensions: ['exe', '', 'bat', 'cmd', 'ps1'],
       }],
     })
+  })
+
+  it('starts a WS terminal in the browser once the server probe reports support', async () => {
+    terminalMocks.native = false
+    terminalMocks.available = true
+    terminalMocks.remotePlatform = 'linux'
+
+    render(<TerminalSettings />)
+
+    await waitFor(() => expect(terminalMocks.refreshAvailability).toHaveBeenCalled())
+    await waitFor(() => {
+      expect(terminalMocks.spawn).toHaveBeenCalledWith({ cols: 80, rows: 24, requestId: expect.any(String) })
+    })
+    expect(screen.getByText('/bin/zsh')).toBeInTheDocument()
+    expect(screen.getByText('Running')).toBeInTheDocument()
+  })
+
+  it('starts a browser terminal on plain http without crypto.randomUUID', async () => {
+    // Regression: the LAN H5 page crashed with "crypto.randomUUID is not a
+    // function" because the API is secure-context only.
+    terminalMocks.native = false
+    terminalMocks.available = true
+    vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
+
+    render(<TerminalSettings />)
+
+    await waitFor(() => {
+      expect(terminalMocks.spawn).toHaveBeenCalledWith({
+        cols: 80,
+        rows: 24,
+        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      })
+    })
+    vi.unstubAllGlobals()
+    vi.stubGlobal('ResizeObserver', class {
+      observe = vi.fn()
+      disconnect = vi.fn()
+    })
+  })
+
+  it('shows the unavailable state in the browser when the server lacks remote terminal support', async () => {
+    terminalMocks.native = false
+    terminalMocks.available = false
+
+    render(<TerminalSettings />)
+
+    await waitFor(() => expect(terminalMocks.refreshAvailability).toHaveBeenCalled())
+    expect(await screen.findByText('Desktop runtime required')).toBeInTheDocument()
+    expect(terminalMocks.spawn).not.toHaveBeenCalled()
+  })
+
+  it('hides Windows shell controls when the remote server is not Windows', async () => {
+    terminalMocks.native = false
+    terminalMocks.available = true
+    terminalMocks.remotePlatform = 'linux'
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
+
+    render(<TerminalSettings showPreferences />)
+
+    await waitFor(() => expect(terminalMocks.spawn).toHaveBeenCalled())
+    expect(screen.queryByText('Startup shell')).not.toBeInTheDocument()
+    expect(terminalMocks.getBashPath).not.toHaveBeenCalled()
   })
 })

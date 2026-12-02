@@ -79,10 +79,19 @@ import {
 import { stopManagedAdapters } from './services/serverAdapterSupervisor.js'
 import {
   SERVER_PROTOCOL_VERSION,
+  getServerCapabilities,
   registerServerWorkspaceRoots,
   resolveServerModeFromArgsAndEnv,
   setActiveServerMode,
 } from './services/serverRuntimeMode.js'
+import {
+  allocateTerminalSessionId,
+  disposeAllTerminalSessions,
+  killTerminalSession,
+  resizeTerminalSession,
+  spawnTerminalSession,
+  writeTerminalSession,
+} from './services/terminalService.js'
 import {
   getPetScopedSessionId,
   isPetHttpRequestAllowed,
@@ -382,6 +391,74 @@ export function startServer(port = PORT, host = HOST) {
     }
   })
 
+  const sendTerminalWsMessage = (ws: ServerWebSocket<WebSocketData>, payload: Record<string, unknown>) => {
+    try {
+      ws.send(JSON.stringify(payload))
+    } catch {
+      // socket closed
+    }
+  }
+
+  const terminalConnectionCounts = new Map<string, number>()
+  const MAX_TERMINAL_SOCKETS_PER_CONNECTION = 8
+
+  const handleTerminalWsMessage = (ws: ServerWebSocket<WebSocketData>, raw: string) => {
+    let msg: Record<string, unknown>
+    try {
+      msg = JSON.parse(raw) as Record<string, unknown>
+    } catch {
+      return
+    }
+    const sessionId = typeof msg.session_id === 'number' ? msg.session_id : null
+    const owned = sessionId !== null && ws.data.terminalSessionIds?.has(sessionId) === true
+    switch (msg.op) {
+      case 'spawn': {
+        const requestId = typeof msg.requestId === 'string' ? msg.requestId : undefined
+        // Pre-allocate the id so output emitted between spawn and the spawned
+        // reply can already carry it (the client correlates early output by id).
+        const id = allocateTerminalSessionId()
+        void spawnTerminalSession(
+          {
+            cols: typeof msg.cols === 'number' ? msg.cols : 80,
+            rows: typeof msg.rows === 'number' ? msg.rows : 24,
+            cwd: typeof msg.cwd === 'string' ? msg.cwd : undefined,
+          },
+          {
+            onOutput: (data) => sendTerminalWsMessage(ws, { op: 'output', session_id: id, data }),
+            onExit: (code) => {
+              ws.data.terminalSessionIds?.delete(id)
+              sendTerminalWsMessage(ws, { op: 'exit', session_id: id, code })
+            },
+          },
+          { remote: ws.data.remoteClient === true, sessionId: id },
+        ).then((result) => {
+          ws.data.terminalSessionIds?.add(id)
+          sendTerminalWsMessage(ws, { op: 'spawned', ...result, ...(requestId ? { requestId } : {}) })
+        }).catch((err) => {
+          sendTerminalWsMessage(ws, {
+            op: 'error',
+            message: err instanceof Error ? err.message : String(err),
+            ...(requestId ? { requestId } : {}),
+          })
+        })
+        break
+      }
+      case 'input':
+        if (owned && typeof msg.data === 'string') writeTerminalSession(sessionId, msg.data)
+        break
+      case 'resize':
+        if (owned && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
+          resizeTerminalSession(sessionId, msg.cols, msg.rows)
+        }
+        break
+      case 'kill':
+        if (owned) killTerminalSession(sessionId)
+        break
+      default:
+        break
+    }
+  }
+
   // The main port carries session sockets, P2P relay, and admin browser live view.
   const mainSockets = {
     ...sessionSockets,
@@ -389,6 +466,15 @@ export function startServer(port = PORT, host = HOST) {
       trackAdminTokenSocket(ws as ServerWebSocket<TrackedWebSocketData>)
       if (ws.data.channel === 'p2p') {
         broker.attachEndpoint(ws)
+      } else if (ws.data.channel === 'terminal') {
+        const connectionId = ws.data.terminalConnectionId ?? ''
+        const count = terminalConnectionCounts.get(connectionId) ?? 0
+        if (count >= MAX_TERMINAL_SOCKETS_PER_CONNECTION) {
+          ws.close(1008, 'Terminal connection limit')
+          return
+        }
+        terminalConnectionCounts.set(connectionId, count + 1)
+        ws.data.terminalSessionIds = new Set()
       } else if (ws.data.channel === 'browser-live') {
         ws.data.browserLiveClosed = false
         void getBrowserUseService()
@@ -444,6 +530,8 @@ export function startServer(port = PORT, host = HOST) {
     message(ws: ServerWebSocket<WebSocketData>, message: string | Buffer) {
       if (ws.data.channel === 'p2p') {
         broker.receive(ws, String(message))
+      } else if (ws.data.channel === 'terminal') {
+        handleTerminalWsMessage(ws, String(message))
       } else if (ws.data.channel === 'browser-live') {
         try {
           const parsed = JSON.parse(String(message)) as Record<string, unknown>
@@ -471,6 +559,13 @@ export function startServer(port = PORT, host = HOST) {
       untrackAdminTokenSocket(ws as ServerWebSocket<TrackedWebSocketData>)
       if (ws.data.channel === 'p2p') {
         broker.detachEndpoint(ws)
+      } else if (ws.data.channel === 'terminal') {
+        for (const id of ws.data.terminalSessionIds ?? []) killTerminalSession(id)
+        ws.data.terminalSessionIds?.clear()
+        const connectionId = ws.data.terminalConnectionId ?? ''
+        const count = (terminalConnectionCounts.get(connectionId) ?? 1) - 1
+        if (count <= 0) terminalConnectionCounts.delete(connectionId)
+        else terminalConnectionCounts.set(connectionId, count)
       } else if (ws.data.channel === 'browser-live') {
         ws.data.browserLiveClosed = true
         ws.data.browserLiveDetach?.()
@@ -480,7 +575,7 @@ export function startServer(port = PORT, host = HOST) {
       }
     },
     drain(ws: ServerWebSocket<WebSocketData>) {
-      if (ws.data.channel !== 'p2p' && ws.data.channel !== 'browser-live') {
+      if (ws.data.channel !== 'p2p' && ws.data.channel !== 'browser-live' && ws.data.channel !== 'terminal') {
         sessionSockets.drain(ws)
       }
     },
@@ -792,6 +887,52 @@ export function startServer(port = PORT, host = HOST) {
               connectedAt: Date.now(),
               channel: 'browser-live',
               browserLiveTabId: rawTabId || 'active',
+              sdkToken: null,
+              serverPort,
+              serverHost: localConnectHost,
+              ...(wsAdminTokenId ? { adminTokenId: wsAdminTokenId } : {}),
+            } as TrackedWebSocketData,
+          })
+          if (upgraded) return undefined
+          return new Response('WebSocket upgrade failed', { status: 400 })
+        }
+
+        // Remote terminal PTY WebSocket. Same auth gates as session sockets, but
+        // open to H5 browsers and paired public devices (same trust level as the
+        // chat sessions they can already create).
+        if (url.pathname.startsWith('/ws/terminal/')) {
+          if (cors.rejected) {
+            return corsRejectedResponse(cors)
+          }
+          if (!getServerCapabilities().remoteTerminal) {
+            return withCors(
+              Response.json({ error: 'Remote terminal is not supported on this server platform.' }, { status: 403 }),
+              cors,
+            )
+          }
+          if (!petAccessAuthorized && authRequired) {
+            const authError = await requireH5Token(req, url.searchParams.get('token'))
+            if (authError) {
+              return withCors(authError, cors)
+            }
+          } else if (!petAccessAuthorized && forceAuth && !wsTicketAuthorized) {
+            const authError = await requireAuth(req, url.searchParams.get('token'))
+            if (authError) {
+              return withCors(authError, cors)
+            }
+          }
+          const connectionId = decodeURIComponent(url.pathname.slice('/ws/terminal/'.length))
+          if (!connectionId || !/^[0-9a-zA-Z_-]{1,64}$/.test(connectionId)) {
+            return new Response('Invalid terminal connection ID', { status: 400 })
+          }
+          const terminalRequestKind = classifyH5Request(req, url, h5RequestContext)
+          const upgraded = server.upgrade(req, {
+            data: {
+              sessionId: `terminal-${connectionId}`,
+              connectedAt: Date.now(),
+              channel: 'terminal',
+              terminalConnectionId: connectionId,
+              remoteClient: terminalRequestKind === 'remote-desktop' || terminalRequestKind === 'h5-browser',
               sdkToken: null,
               serverPort,
               serverHost: localConnectHost,
@@ -1144,6 +1285,7 @@ export async function stopServerRuntimeForShutdown(
   options: { waitForCli?: boolean } = {},
 ): Promise<void> {
   await getBrowserUseService().dispose().catch(() => {})
+  disposeAllTerminalSessions()
   await stopManagedAdapters()
   await stopMobilePushServices()
   for (const remote of publicAccessServers) remote.disable()

@@ -529,6 +529,56 @@ test('remote theme routes share the desktop skin surface without extra shapes', 
   ]) expect(allowed(path!, method!)).toBe(false)
 })
 
+test('remote terminal websocket paths keep the exact three-segment shape', () => {
+  const allowed = (path: string, method = 'GET') => isPublicBusinessPathAllowed(new URL(path, 'https://fixture.test'), method)
+  for (const path of [
+    '/ws/terminal/conn-1', '/ws/terminal/abc_DEF-123',
+    // Segment normalization matches the business router.
+    '/ws//terminal/conn-1/',
+    // Existing single-segment session sockets stay allowed.
+    '/ws/session-1',
+  ]) expect(allowed(path)).toBe(true)
+  for (const path of [
+    // `/ws/terminal` (with or without trailing slash) keeps the legacy
+    // single-segment session-id shape after segment normalization.
+    '/ws/terminal/conn/extra',
+    '/ws/terminal/bad..id', `/ws/terminal/${'x'.repeat(65)}`,
+    '/ws/browser-live/tab-1', '/ws/other/conn-1',
+  ]) expect(allowed(path)).toBe(false)
+})
+
+test('terminal sockets get their own keystroke-rate budget, separate from chat messages', async () => {
+  const f = fixture()
+  const { claim } = await f.pairNative()
+  const closed: Array<{ code: number, reason: string }> = []
+  const fakeSocket = (channel: 'client' | 'terminal') => ({
+    data: { remoteDeviceId: claim.deviceId, channel, sessionId: 's', connectedAt: 0, sdkToken: null, serverPort: 3456, serverHost: '127.0.0.1' },
+    close: (code: number, reason: string) => { closed.push({ code, reason }) },
+  })
+  const handlers = f.service.socketHandlers as unknown as {
+    open: (ws: never) => void
+    message: (ws: never, message: string) => void
+    close: (ws: never, code: number, reason: string) => void
+  }
+  const terminal = fakeSocket('terminal')
+  handlers.open(terminal as never)
+  // Chat traffic from the same device exhausts the 600/min chat bucket…
+  const chat = fakeSocket('client')
+  handlers.open(chat as never)
+  for (let i = 0; i < 600; i += 1) handlers.message(chat as never, '{}')
+  handlers.message(chat as never, '{}')
+  expect(closed).toEqual([{ code: 1008, reason: 'Remote rate limit' }])
+  // …while terminal keystroke frames keep flowing under their own 6000/min budget.
+  // The bucket allows exactly 6000 frames per minute; the 6001st is rejected.
+  for (let i = 0; i < 6000; i += 1) handlers.message(terminal as never, '{"op":"input"}')
+  expect(closed.length).toBe(1)
+  handlers.message(terminal as never, '{"op":"input"}')
+  expect(closed.length).toBe(2)
+  expect(closed[1]).toEqual({ code: 1008, reason: 'Remote rate limit' })
+  handlers.close(terminal as never, 1000, '')
+  handlers.close(chat as never, 1000, '')
+})
+
 test('remote notification readiness is an exact read-only scheduler resource', () => {
   const endpoint = '/api/scheduled-tasks/notification-capabilities'
   const allowed = (path: string, method = 'GET') => isPublicBusinessPathAllowed(new URL(path, 'https://fixture.test'), method)

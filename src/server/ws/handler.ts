@@ -872,8 +872,12 @@ function translateCliUsage(usage: unknown): TokenUsage {
 export type WebSocketData = {
   sessionId: string
   connectedAt: number
-  /** `p2p` is the desktop WebRTC endpoint's relay link; `browser-live` streams CDP screencast frames. */
-  channel: 'client' | 'sdk' | 'p2p' | 'browser-live'
+  /** `p2p` is the desktop WebRTC endpoint's relay link; `browser-live` streams CDP screencast frames; `terminal` carries a remote PTY session. */
+  channel: 'client' | 'sdk' | 'p2p' | 'browser-live' | 'terminal'
+  /** Per-connection id for the remote terminal channel (`/ws/terminal/<id>`). */
+  terminalConnectionId?: string
+  /** PTY session ids spawned over this terminal socket; closed with the socket. */
+  terminalSessionIds?: Set<number>
   browserLiveTabId?: string
   browserLiveDetach?: () => void
   browserLiveClosed?: boolean

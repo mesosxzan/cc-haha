@@ -45,6 +45,19 @@ const STATUS_LABEL_KEYS: Record<TerminalStatus, TranslationKey> = {
   unavailable: 'settings.terminal.status.unavailable',
 }
 
+function createTerminalRequestId(): string {
+  // LAN H5 pages run on plain http, where crypto.randomUUID is unavailable
+  // (secure-context only). The id is a correlation token, not a secret.
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const rand = Math.floor(Math.random() * 16)
+    const value = char === 'x' ? rand : (rand & 0x3) | 0x8
+    return value.toString(16)
+  })
+}
+
 function findScrollableAncestor(element: HTMLElement, deltaY: number): HTMLElement | null {
   let parent = element.parentElement
   while (parent) {
@@ -101,6 +114,10 @@ export function TerminalSettings({
   const theme = useUIStore((state) => state.theme)
   const addToast = useUIStore((state) => state.addToast)
   const remoteMode = useServerConnectionStore((state) => state.activeMode === 'remote')
+  // Electron connected to a remote server keeps its local PTY disabled; the
+  // WS terminal transport is for the browser runtime only this iteration.
+  const nativeRemoteProfile = remoteMode && terminalApi.isNative()
+  const nativeUnavailable = terminalApi.isNative() && !terminalApi.isAvailable()
   const remoteHostname = useServerConnectionStore((state) => state.hostInfo?.hostname ?? null)
   const customThemeOverlayRevision = useCustomThemeStore((state) => state.overlayRevision)
   const desktopTerminal = useSettingsStore((state) => state.desktopTerminal)
@@ -118,7 +135,10 @@ export function TerminalSettings({
   const effectiveRuntimeId = runtimeId ?? localRuntimeIdRef.current
   const runtimeRef = useRef<TerminalRuntime | null>(null)
   if (!runtimeRef.current || runtimeRef.current.id !== effectiveRuntimeId) {
-    runtimeRef.current = getTerminalRuntime(effectiveRuntimeId, terminalApi.isAvailable() ? 'idle' : 'unavailable')
+    // The browser runtime learns remote-terminal support asynchronously; start
+    // idle and let the probe settle availability instead of a false negative.
+    const initialStatus = terminalApi.isAvailable() || !terminalApi.isNative() ? 'idle' : 'unavailable'
+    runtimeRef.current = getTerminalRuntime(effectiveRuntimeId, initialStatus)
   }
   const runtime = runtimeRef.current
   const [, forceRuntimeUpdate] = useState(0)
@@ -130,10 +150,34 @@ export function TerminalSettings({
   const [preferencesError, setPreferencesError] = useState<string | null>(null)
   const [preferencesSaved, setPreferencesSaved] = useState(false)
   const [preferencesSaving, setPreferencesSaving] = useState(false)
-  const isWindows = typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || navigator.userAgent)
+  const serverPlatform = terminalApi.getRemoteAvailability().platform
+  const isWindows = terminalApi.isNative()
+    ? typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || navigator.userAgent)
+    : serverPlatform === 'win32'
 
   useEffect(() => {
     return subscribeTerminalRuntime(runtime, () => forceRuntimeUpdate((value) => value + 1))
+  }, [runtime])
+
+  // Browser runtime: probe the server's remote-terminal capability once, then
+  // settle the runtime status and (re)start the shell when it becomes available.
+  const [availabilityRevision, setAvailabilityRevision] = useState(0)
+  useEffect(() => {
+    if (terminalApi.isNative()) return
+    const unlisten = terminalApi.onAvailabilityChange(() => setAvailabilityRevision((value) => value + 1))
+    void terminalApi.refreshAvailability().then(({ available }) => {
+      if (!isTerminalRuntimeCurrent(runtime)) return
+      if (!available) {
+        if (runtime.status === 'idle') updateTerminalRuntime(runtime, { status: 'unavailable' })
+        return
+      }
+      if (runtime.status === 'unavailable') updateTerminalRuntime(runtime, { status: 'idle' })
+      if (autoStartRef.current && !runtime.terminal && !runtime.startPromise) {
+        void startTerminal()
+      }
+    })
+    return unlisten
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runtime])
 
   useEffect(() => {
@@ -194,7 +238,7 @@ export function TerminalSettings({
   }, [runtime])
 
   const startTerminal = useCallback(() => {
-    if (!terminalApi.isAvailable()) {
+    if (nativeUnavailable || nativeRemoteProfile || !terminalApi.isAvailable()) {
       updateTerminalRuntime(runtime, { status: 'unavailable' })
       return Promise.resolve()
     }
@@ -212,7 +256,7 @@ export function TerminalSettings({
     const host = hostRef.current
     if (!host) return Promise.resolve()
 
-    const requestId = crypto.randomUUID()
+    const requestId = createTerminalRequestId()
     let exitedDuringStart = false
     const startToken = runtime.startToken + 1
     runtime.startToken = startToken
@@ -374,7 +418,7 @@ export function TerminalSettings({
       }
     }).catch(() => {})
     return startPromise
-  }, [cwd, resizeSession, runtime])
+  }, [cwd, nativeRemoteProfile, nativeUnavailable, resizeSession, runtime])
 
   useEffect(() => {
     const restart = () => {
@@ -392,7 +436,10 @@ export function TerminalSettings({
   useEffect(() => {
     lifecycleVersionRef.current += 1
     const lifecycleVersion = lifecycleVersionRef.current
-    if (!terminalApi.isAvailable()) return
+    // The browser runtime probes availability asynchronously; keep the resize
+    // observer wired and let the probe settle (and re-run this effect) instead
+    // of bailing out before the server answered.
+    if (nativeUnavailable || nativeRemoteProfile) return
     if (runtime.terminal) {
       if (hostRef.current) {
         attachTerminalRuntime(runtime, hostRef.current)
@@ -423,7 +470,9 @@ export function TerminalSettings({
         })
       }
     }
-  }, [preserveOnUnmount, resizeSession, runtime, startTerminal])
+    // availabilityRevision re-runs the effect after the browser probe settles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availabilityRevision, nativeRemoteProfile, nativeUnavailable, preserveOnUnmount, resizeSession, runtime, startTerminal])
 
   useEffect(() => {
     if (active) {
@@ -516,7 +565,10 @@ export function TerminalSettings({
   // The terminal panel is only drawn when there is a session behind it; the
   // terminal palette follows its own tokens, so anything sitting on it has to
   // switch together.
-  const effectiveStatus: TerminalStatus = remoteMode ? 'unavailable' : status
+  // The runtime status already settles to 'unavailable' once availability is
+  // known (probe failure or a failed start); rendering unavailable before the
+  // browser probe answers would flash the empty state on every mount.
+  const effectiveStatus: TerminalStatus = nativeRemoteProfile ? 'unavailable' : status
   const hasTerminalPanel = effectiveStatus !== 'unavailable'
   // The Settings → Terminal page. The same component also backs the workspace
   // terminal tab (`workspace`) and the docked bottom panel (`docked`), which own
@@ -633,7 +685,7 @@ export function TerminalSettings({
               </SettingsBlock>
             </SettingsGroup>
           </SettingsSection>
-          <BashPathSettings isTauri={terminalApi.isAvailable()} />
+          <BashPathSettings isTauri={terminalApi.isNative()} />
         </>
       )}
 

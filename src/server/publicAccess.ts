@@ -10,6 +10,7 @@ import type { WebSocketData } from './ws/handler.js'
 import { parseResumeRequest } from './ws/resumableStreams.js'
 import type { TunnelGateway } from './p2p/mux.js'
 import { remoteAccessDiagnosticContext, type RemoteAccessDiagnosticContext } from './services/remoteAccessConnectivity.js'
+import { getServerCapabilities } from './services/serverRuntimeMode.js'
 
 const PREFIX = '/api/public-access'
 const COOKIE = '__Host-haha-remote'
@@ -60,7 +61,11 @@ export function migratePublicAccessStore(value: unknown): Stored {
 export function isPublicBusinessPathAllowed(url: URL, method: string): boolean {
   // Match the business router's segment normalization, with a deny-by-default surface.
   const parts = url.pathname.split('/').filter(Boolean)
-  if (parts[0] === 'ws') return parts.length === 2 && /^[\w-]{1,64}$/.test(parts[1]!)
+  if (parts[0] === 'ws') {
+    if (parts.length === 2) return /^[\w-]{1,64}$/.test(parts[1]!)
+    // Remote terminal PTY sockets: `/ws/terminal/<connectionId>` only.
+    return parts.length === 3 && parts[1] === 'terminal' && /^[\w-]{1,64}$/.test(parts[2]!)
+  }
   if (parts[0] !== 'api') return false
   // Only the profile projection is shared with phones, never the full preferences or mutations.
   if (parts[1] === 'desktop-ui') {
@@ -363,7 +368,11 @@ export class PublicAccessServer {
     },
     message: (ws: ServerWebSocket<RemoteData>, message: string | Buffer) => {
       if (!this.authorizedDevice(ws.data.remoteDeviceId)) { ws.close(1008, 'Remote access revoked'); return }
-      if (!this.rate(`ws:${ws.data.remoteDeviceId}`, 600)) { ws.close(1008, 'Remote rate limit'); return }
+      // Terminal input is keystroke-rate traffic (client coalesces ~25ms frames),
+      // so it gets its own bucket instead of the chat-message budget.
+      if (ws.data.channel === 'terminal') {
+        if (!this.rate(`ws:term:${ws.data.remoteDeviceId}`, 6000)) { ws.close(1008, 'Remote rate limit'); return }
+      } else if (!this.rate(`ws:${ws.data.remoteDeviceId}`, 600)) { ws.close(1008, 'Remote rate limit'); return }
       return this.deps.websocket.message(ws, message)
     },
     close: (ws: ServerWebSocket<RemoteData>, code: number, reason: string) => {
@@ -613,6 +622,13 @@ export class PublicAccessServer {
           if (!remoteComputerUseConsentPatch(patch)) return json({ error: 'Only global Computer Use consent can be changed remotely' }, 403)
         }
         if (!this.rate(`api:${device.id}`, 1200)) return json({ error: 'Too many requests' }, 429)
+        if (url.pathname.startsWith('/ws/terminal/')) {
+          if (!getServerCapabilities().remoteTerminal) return json({ error: 'Remote terminal is not supported on this server platform.' }, 403)
+          const connectionId = url.pathname.slice('/ws/terminal/'.length)
+          if (!/^[\w-]{1,64}$/.test(connectionId)) return json({ error: 'Invalid terminal connection ID' }, 400)
+          const upgraded = server.upgrade(request, { data: { sessionId: `terminal-${connectionId}`, connectedAt: this.now(), channel: 'terminal', terminalConnectionId: connectionId, remoteClient: true, sdkToken: null, serverPort: this.deps.serverPort(), serverHost: '127.0.0.1', remoteDeviceId: device.id } })
+          return upgraded ? undefined : json({ error: 'Upgrade failed' }, 400)
+        }
         if (url.pathname.startsWith('/ws/')) {
           const upgraded = server.upgrade(request, { data: { sessionId: url.pathname.split('/').pop()!, connectedAt: this.now(), channel: 'client', clientKind: 'full', sdkToken: null, serverPort: this.deps.serverPort(), serverHost: '127.0.0.1', remoteDeviceId: device.id, mediaRefs: url.searchParams.get('media') === 'ref', resume: parseResumeRequest(url.searchParams) } })
           return upgraded ? undefined : json({ error: 'Upgrade failed' }, 400)

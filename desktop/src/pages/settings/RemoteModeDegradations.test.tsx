@@ -134,7 +134,11 @@ describe('remote server mode graceful degradations', () => {
   })
 
   it('disables native local dialogs/terminal and renders remote notices across settings, open-with, and startup recovery', async () => {
-    expect(terminalApi.isAvailable()).toBe(false)
+    // The native host capability still exists; the remote Electron profile
+    // disables the terminal panel (see TerminalSettings render below), while
+    // the browser runtime is the one that gains the WS terminal transport.
+    expect(terminalApi.isNative()).toBe(true)
+    expect(terminalApi.isAvailable()).toBe(true)
     expect(await selectNativeFileAttachments()).toBeNull()
     expect(await selectNativeImageAttachments()).toBeNull()
 
