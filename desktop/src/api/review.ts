@@ -86,6 +86,22 @@ export type ReviewStatusResult = {
   error?: string
 }
 
+export type ReviewLogEntry = {
+  sha: string
+  shortSha: string
+  subject: string
+  author: string
+  /** Author time, epoch seconds. */
+  timestamp: number
+}
+
+export type ReviewLogResult = {
+  state: ReviewState
+  commits: ReviewLogEntry[]
+  hasMore: boolean
+  error?: string
+}
+
 export type ReviewDiffResult = {
   state: ReviewState | 'missing'
   source: ResolvedReviewSource
@@ -315,6 +331,14 @@ export const reviewApi = {
 
   getSyncState(sessionId: string, options?: ApiRequestOptions) {
     return api.get<ReviewSyncState>(reviewPath(sessionId, '/sync-state'), options)
+  },
+
+  /** Recent HEAD-lineage commits, newest first, for the history list. */
+  getLog(sessionId: string, params?: { limit?: number; skip?: number }, options?: ApiRequestOptions) {
+    const query = new URLSearchParams()
+    if (params?.limit !== undefined) query.set('limit', String(params.limit))
+    if (params?.skip !== undefined) query.set('skip', String(params.skip))
+    return api.get<ReviewLogResult>(reviewPath(sessionId, '/log', query), options)
   },
 
   /**

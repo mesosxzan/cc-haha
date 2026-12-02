@@ -6,6 +6,7 @@ import {
   type GitReviewSource,
   type ResolvedReviewSource,
   type ReviewCommitResult,
+  type ReviewLogEntry,
   type ReviewDiffResult,
   type ReviewRemoteResult,
   type ReviewStatusResult,
@@ -132,8 +133,31 @@ function emptyEntryFor(source: WorkspaceReviewSource): WorkspaceReviewEntry {
   return isWritableReviewSource(source) ? EMPTY_ENTRY : EMPTY_READ_ONLY_ENTRY
 }
 
+/**
+ * HEAD-lineage history is shared by every comparison in the session, so it is
+ * cached per session rather than per (session, source) entry.
+ */
+export type WorkspaceReviewHistory = {
+  commits: ReviewLogEntry[]
+  loading: boolean
+  error: string | null
+  hasMore: boolean
+  loaded: boolean
+}
+
+const EMPTY_HISTORY: WorkspaceReviewHistory = {
+  commits: [],
+  loading: false,
+  error: null,
+  hasMore: false,
+  loaded: false,
+}
+
 type WorkspaceReviewStore = {
   byKey: Record<string, WorkspaceReviewEntry | undefined>
+  historyBySession: Record<string, WorkspaceReviewHistory | undefined>
+  getHistory: (sessionId: string) => WorkspaceReviewHistory
+  loadHistory: (sessionId: string, options?: { append?: boolean; force?: boolean }) => Promise<void>
   revisionBySession: Record<string, number | undefined>
   invalidateSession: (sessionId: string) => void
   isWriting: (sessionId: string) => boolean
@@ -215,6 +239,44 @@ function nextRequest(key: string) {
 
 export const useWorkspaceReviewStore = create<WorkspaceReviewStore>((set, get) => ({
   byKey: {},
+  historyBySession: {},
+  getHistory: (sessionId) => get().historyBySession[sessionId] ?? EMPTY_HISTORY,
+  loadHistory: async (sessionId, options) => {
+    const key = `${sessionId}::log`
+    const current = get().historyBySession[sessionId]
+    if (current?.loading) return
+    if (current?.loaded && !options?.force && !options?.append) return
+    const skip = options?.append ? current?.commits.length ?? 0 : 0
+    const request = nextRequest(key)
+    set(state => ({ historyBySession: {
+      ...state.historyBySession,
+      [sessionId]: { ...(state.historyBySession[sessionId] ?? EMPTY_HISTORY), loading: true, error: null },
+    } }))
+    try {
+      const result = await reviewApi.getLog(sessionId, { skip })
+      if (requests.get(key) !== request) return
+      set((state) => {
+        const entry = state.historyBySession[sessionId] ?? EMPTY_HISTORY
+        if (result.state !== 'ok') {
+          return { historyBySession: { ...state.historyBySession, [sessionId]: {
+            ...entry, loading: false, loaded: true, error: result.error ?? 'Failed to load commit history',
+          } } }
+        }
+        const commits = options?.append ? [...entry.commits, ...result.commits] : result.commits
+        return { historyBySession: { ...state.historyBySession, [sessionId]: {
+          commits, loading: false, loaded: true, error: null, hasMore: result.hasMore,
+        } } }
+      })
+    } catch (error) {
+      if (requests.get(key) !== request) return
+      set(state => ({ historyBySession: { ...state.historyBySession, [sessionId]: {
+        ...(state.historyBySession[sessionId] ?? EMPTY_HISTORY),
+        loading: false,
+        loaded: true,
+        error: error instanceof Error ? error.message : String(error),
+      } } }))
+    }
+  },
   revisionBySession: {},
   invalidateSession: (sessionId) => set(state => ({ revisionBySession: {
     ...state.revisionBySession,
@@ -424,8 +486,10 @@ export const useWorkspaceReviewStore = create<WorkspaceReviewStore>((set, get) =
         if (key.startsWith(prefix)) requests.set(key, (requests.get(key) ?? 0) + 1)
       }
       const { [sessionId]: _revision, ...revisionBySession } = state.revisionBySession
+      const { [sessionId]: _history, ...historyBySession } = state.historyBySession
       return {
         revisionBySession,
+        historyBySession,
         byKey: Object.fromEntries(
           Object.entries(state.byKey).filter(([key]) => !key.startsWith(prefix)),
         ),

@@ -48,6 +48,7 @@ import { workspaceOpen } from '@/lib/workspace/openTarget'
 import { useMenuKeyboard } from './menuKeyboard'
 import { ReviewAiDialog } from './ReviewAiDialog'
 import { ReviewCommitBox } from './ReviewCommitBox'
+import { ReviewHistoryList } from './ReviewHistoryList'
 import { useRovingTree } from './treeKeyboard'
 import { useFixedVirtualWindow, useVariableVirtualWindow } from './useVirtualWindow'
 import { useWorkspaceReviewRefresh } from '@/lib/workspace/useWorkspaceReviewRefresh'
@@ -986,6 +987,7 @@ export function WorkspaceReviewTab({
             </div>
           </div>
           </div>
+          <ReviewHistoryList sessionId={sessionId} tabId={tab.id} source={source} active={active} />
         </WorkspaceTreeSidebar>
       </div>
 

@@ -11,6 +11,7 @@ const reviewApi = vi.hoisted(() => ({
   commit: vi.fn(),
   push: vi.fn(),
   sync: vi.fn(),
+  getLog: vi.fn(),
 }))
 
 const sessionsApi = vi.hoisted(() => ({
@@ -114,7 +115,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
-  useWorkspaceReviewStore.setState({ byKey: {}, revisionBySession: {} })
+  useWorkspaceReviewStore.setState({ byKey: {}, historyBySession: {}, revisionBySession: {} })
   for (const mock of Object.values(reviewApi)) mock.mockReset()
   for (const mock of Object.values(sessionsApi)) mock.mockReset()
 })
@@ -922,5 +923,79 @@ describe('remote operations', () => {
     reviewApi.push.mockRejectedValueOnce(new Error('offline'))
     await expect(store().push(SESSION)).rejects.toThrow('offline')
     expect(store().revisionBySession[SESSION]).toBe(1)
+  })
+})
+
+describe('commit history', () => {
+  function logEntry(sha: string) {
+    return { sha, shortSha: sha.slice(0, 7), subject: `subject ${sha}`, author: 'Tester', timestamp: 1700000000 }
+  }
+
+  function log(commits: ReturnType<typeof logEntry>[], hasMore = false) {
+    return { state: 'ok' as const, commits, hasMore }
+  }
+
+  it('caches the loaded history per session and skips a second plain read', async () => {
+    reviewApi.getLog.mockResolvedValueOnce(log([logEntry('aaa1111')]))
+
+    await store().loadHistory(SESSION)
+    await store().loadHistory(SESSION)
+
+    expect(reviewApi.getLog).toHaveBeenCalledTimes(1)
+    expect(reviewApi.getLog).toHaveBeenCalledWith(SESSION, { skip: 0 })
+    expect(store().getHistory(SESSION).commits.map((c) => c.sha)).toEqual(['aaa1111'])
+    expect(store().getHistory(SESSION).loaded).toBe(true)
+    expect(store().getHistory(OTHER).commits).toEqual([])
+  })
+
+  it('replaces the list on a forced reload', async () => {
+    reviewApi.getLog.mockResolvedValueOnce(log([logEntry('aaa1111')], true))
+    await store().loadHistory(SESSION)
+    reviewApi.getLog.mockResolvedValueOnce(log([logEntry('bbb2222')]))
+
+    await store().loadHistory(SESSION, { force: true })
+
+    expect(reviewApi.getLog).toHaveBeenLastCalledWith(SESSION, { skip: 0 })
+    expect(store().getHistory(SESSION).commits.map((c) => c.sha)).toEqual(['bbb2222'])
+    expect(store().getHistory(SESSION).hasMore).toBe(false)
+  })
+
+  it('appends the next page with skip set to the loaded count', async () => {
+    reviewApi.getLog.mockResolvedValueOnce(log([logEntry('aaa1111'), logEntry('bbb2222')], true))
+    await store().loadHistory(SESSION)
+    reviewApi.getLog.mockResolvedValueOnce(log([logEntry('ccc3333')]))
+
+    await store().loadHistory(SESSION, { append: true })
+
+    expect(reviewApi.getLog).toHaveBeenLastCalledWith(SESSION, { skip: 2 })
+    expect(store().getHistory(SESSION).commits.map((c) => c.sha)).toEqual(['aaa1111', 'bbb2222', 'ccc3333'])
+    expect(store().getHistory(SESSION).hasMore).toBe(false)
+  })
+
+  it('records a non-ok state as an error without dropping loaded commits', async () => {
+    reviewApi.getLog.mockResolvedValueOnce(log([logEntry('aaa1111')]))
+    await store().loadHistory(SESSION)
+    reviewApi.getLog.mockResolvedValueOnce({ state: 'error', commits: [], hasMore: false, error: 'git exploded' })
+
+    await store().loadHistory(SESSION, { force: true })
+
+    expect(store().getHistory(SESSION).error).toBe('git exploded')
+    expect(store().getHistory(SESSION).commits.map((c) => c.sha)).toEqual(['aaa1111'])
+    expect(store().getHistory(SESSION).loading).toBe(false)
+  })
+
+  it('drops the history of a cleared session and discards its in-flight response', async () => {
+    reviewApi.getLog.mockResolvedValueOnce(log([logEntry('keep000')]))
+    await store().loadHistory(OTHER)
+    const pending = deferred<ReturnType<typeof log>>()
+    reviewApi.getLog.mockReturnValueOnce(pending.promise)
+
+    const load = store().loadHistory(SESSION)
+    store().clearSession(SESSION)
+    pending.resolve(log([logEntry('late000')]))
+    await load
+
+    expect(store().historyBySession[SESSION]).toBeUndefined()
+    expect(store().getHistory(OTHER).commits.map((c) => c.sha)).toEqual(['keep000'])
   })
 })

@@ -14,6 +14,7 @@ const reviewApi = vi.hoisted(() => ({
   aiGenerate: vi.fn(),
   getRevision: vi.fn(),
   getSyncState: vi.fn(),
+  getLog: vi.fn(),
   commit: vi.fn(),
   push: vi.fn(),
   sync: vi.fn(),
@@ -194,6 +195,7 @@ beforeEach(() => {
     Promise.resolve(diffFor(path)))
   reviewApi.getRevision.mockResolvedValue({ state: 'ok', source: { kind: 'unstaged' }, snapshot: 'snap-1' })
   reviewApi.getSyncState.mockResolvedValue({ state: 'ok', branch: 'main', upstream: null, ahead: 0, behind: 0 })
+  reviewApi.getLog.mockResolvedValue({ state: 'ok', commits: [], hasMore: false })
 })
 
 afterEach(() => {
@@ -1220,5 +1222,22 @@ describe('commit box wiring', () => {
     reviewApi.getStatus.mockResolvedValue(status({ source: { kind: 'branch', baseRef: 'main', resolvedBase: 'abc123' } }))
     await renderReview({ source: { kind: 'branch', baseRef: 'main' }, defaultBranchRef: 'main' })
     expect(screen.queryByTestId('workspace-review-commit-box')).not.toBeInTheDocument()
+  })
+})
+
+describe('commit history section', () => {
+  it('lists commits in the sidebar and opens the clicked commit as a read-only comparison', async () => {
+    reviewApi.getLog.mockResolvedValue({
+      state: 'ok',
+      commits: [{ sha: 'abc1234def', shortSha: 'abc1234', subject: 'feat: history entry', author: 'Tester', timestamp: 1700000000 }],
+      hasMore: false,
+    })
+    reviewApi.getStatus.mockImplementation((_session: string, source: WorkspaceReviewSource) =>
+      Promise.resolve(status(source.kind === 'turn' ? {} : { source })))
+    const { tabId } = await renderReview()
+    const history = screen.getByTestId('workspace-review-history')
+    expect(within(history).getByText('feat: history entry')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('workspace-review-history-abc1234def'))
+    await waitFor(() => expect(currentTab(tabId).source).toEqual({ kind: 'commit', commit: 'abc1234def' }))
   })
 })

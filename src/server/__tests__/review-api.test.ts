@@ -227,3 +227,94 @@ describe('session review routes', () => {
     expect(res.status).toBe(404)
   })
 })
+
+describe('session review log route', () => {
+  type LogBody = {
+    state: string
+    commits: Array<{ sha: string; shortSha: string; subject: string; author: string; timestamp: number }>
+    hasMore: boolean
+    error?: string
+  }
+
+  async function addCommit(repoDir: string, subject: string): Promise<string> {
+    const file = path.join(repoDir, 'tracked.txt')
+    await fs.writeFile(file, `${await fs.readFile(file, 'utf8')}${subject}\n`)
+    git(repoDir, 'add', '-A')
+    git(repoDir, 'commit', '-m', subject)
+    return git(repoDir, 'rev-parse', 'HEAD').trim()
+  }
+
+  it('lists commits newest first with author, subject and timestamp', async () => {
+    const repoDir = await createRepo()
+    const second = await addCommit(repoDir, 'second change')
+    const { sessionId } = await sessionService.createSession(repoDir)
+
+    const res = await call('GET', '/log', sessionId)
+    expect(res.status).toBe(200)
+    const body = await res.json() as LogBody
+    expect(body.state).toBe('ok')
+    expect(body.hasMore).toBe(false)
+    expect(body.commits.map((commit) => commit.subject)).toEqual(['second change', 'initial'])
+    const newest = body.commits[0]!
+    expect(newest.sha).toBe(second)
+    expect(newest.shortSha.length).toBeGreaterThan(0)
+    expect(second.startsWith(newest.shortSha)).toBe(true)
+    expect(newest.author).toBe('Review API')
+    expect(newest.timestamp).toBeGreaterThan(0)
+  })
+
+  it('pages with limit and skip and reports hasMore from the extra record', async () => {
+    const repoDir = await createRepo()
+    await addCommit(repoDir, 'second change')
+    await addCommit(repoDir, 'third change')
+    const { sessionId } = await sessionService.createSession(repoDir)
+
+    const first = await (await call('GET', '/log?limit=1', sessionId)).json() as LogBody
+    expect(first.commits.map((commit) => commit.subject)).toEqual(['third change'])
+    expect(first.hasMore).toBe(true)
+
+    const next = await (await call('GET', '/log?limit=1&skip=1', sessionId)).json() as LogBody
+    expect(next.commits.map((commit) => commit.subject)).toEqual(['second change'])
+    expect(next.hasMore).toBe(true)
+
+    const last = await (await call('GET', '/log?limit=1&skip=2', sessionId)).json() as LogBody
+    expect(last.commits.map((commit) => commit.subject)).toEqual(['initial'])
+    expect(last.hasMore).toBe(false)
+  })
+
+  it('returns the root commit of a single-commit repository', async () => {
+    const repoDir = await createRepo()
+    const { sessionId } = await sessionService.createSession(repoDir)
+    const body = await (await call('GET', '/log', sessionId)).json() as LogBody
+    expect(body.state).toBe('ok')
+    expect(body.commits.map((commit) => commit.subject)).toEqual(['initial'])
+    expect(body.hasMore).toBe(false)
+  })
+
+  it('reports no_head for a repository without commits and not_git_repo outside one', async () => {
+    const emptyRepo = path.join(tmpDir, 'empty-repo')
+    await fs.mkdir(emptyRepo, { recursive: true })
+    git(emptyRepo, 'init')
+    const emptySession = await sessionService.createSession(emptyRepo)
+    const empty = await (await call('GET', '/log', emptySession.sessionId)).json() as LogBody
+    expect(empty.state).toBe('no_head')
+    expect(empty.commits).toEqual([])
+    expect(empty.hasMore).toBe(false)
+
+    const plainDir = path.join(tmpDir, 'plain')
+    await fs.mkdir(plainDir, { recursive: true })
+    const plainSession = await sessionService.createSession(plainDir)
+    const plain = await (await call('GET', '/log', plainSession.sessionId)).json() as LogBody
+    expect(plain.state).toBe('not_git_repo')
+    expect(plain.commits).toEqual([])
+  })
+
+  it('rejects non-integer paging params with 400 and wrong methods with 405', async () => {
+    const repoDir = await createRepo()
+    const { sessionId } = await sessionService.createSession(repoDir)
+    expect((await call('GET', '/log?limit=abc', sessionId)).status).toBe(400)
+    expect((await call('GET', '/log?skip=-1', sessionId)).status).toBe(400)
+    expect((await call('GET', '/log?limit=1.5', sessionId)).status).toBe(400)
+    expect((await call('POST', '/log', sessionId, {})).status).toBe(405)
+  })
+})

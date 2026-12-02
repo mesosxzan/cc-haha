@@ -180,6 +180,22 @@ export type ReviewStatusResult = {
   error?: string
 }
 
+export type ReviewLogEntry = {
+  sha: string
+  shortSha: string
+  subject: string
+  author: string
+  /** Author time, epoch seconds. */
+  timestamp: number
+}
+
+export type ReviewLogResult = {
+  state: ReviewState
+  commits: ReviewLogEntry[]
+  hasMore: boolean
+  error?: string
+}
+
 export type ReviewDiffResult = {
   state: ReviewState | 'missing'
   source: ResolvedReviewSource
@@ -687,6 +703,43 @@ export class ReviewService {
         files: collected.files.length,
       },
     }
+  }
+
+  /**
+   * Recent HEAD-lineage commits, newest first, for the history list. Clicking
+   * an entry feeds the existing `commit` review source, so this only lists —
+   * it never resolves user-supplied refs.
+   */
+  async getLog(sessionId: string, options?: { limit?: number; skip?: number }): Promise<ReviewLogResult> {
+    const limit = Math.min(200, Math.max(1, Math.trunc(options?.limit ?? 50)))
+    const skip = Math.max(0, Math.trunc(options?.skip ?? 0))
+    const prepared = await this.prepare(sessionId)
+    if (prepared.kind === 'failed') {
+      return { state: prepared.state, commits: [], hasMore: false, error: prepared.error }
+    }
+    const { ctx } = prepared
+    if (!(await this.resolveHead(ctx))) {
+      return { state: 'no_head', commits: [], hasMore: false, error: NO_HEAD_MESSAGE }
+    }
+    // `-z` separates records with NUL and `%x1f` separates fields, so a subject
+    // containing newlines or pipes survives parsing. One extra record answers
+    // `hasMore` without a second git call.
+    const result = await this.runGit(ctx.repoRoot, [
+      'log', '-z', '--format=%H%x1f%h%x1f%s%x1f%an%x1f%at',
+      '-n', String(limit + 1), '--skip', String(skip), 'HEAD',
+    ])
+    if (result.code !== 0) {
+      return { state: 'error', commits: [], hasMore: false, error: result.stderr || 'Failed to read commit history' }
+    }
+    const records = result.stdout.split('\0').filter((record) => record.length > 0)
+    const commits: ReviewLogEntry[] = []
+    for (const record of records.slice(0, limit)) {
+      const fields = record.split(String.fromCharCode(31))
+      if (fields.length < 5) continue
+      const [sha, shortSha, subject, author, at] = fields
+      commits.push({ sha, shortSha, subject, author, timestamp: parseInt(at, 10) || 0 })
+    }
+    return { state: 'ok', commits, hasMore: records.length > limit }
   }
 
   async getFileDiff(

@@ -159,6 +159,20 @@ describe('reviewApi', () => {
     expect(result).toEqual({ state: 'ok', branch: 'main', upstream: 'origin/main', ahead: 2, behind: 1 })
   })
 
+  it('reads the commit log with optional paging params on a plain GET', async () => {
+    setBaseUrl(BASE)
+
+    const plain = mockFetch({ state: 'ok', commits: [], hasMore: false })
+    await reviewApi.getLog('session-1')
+    expect(requestedUrl(plain)).toBe(`${BASE}/api/sessions/session-1/review/log`)
+    expect(requestedInit(plain).method ?? 'GET').toBe('GET')
+    vi.restoreAllMocks()
+
+    const paged = mockFetch({ state: 'ok', commits: [], hasMore: true })
+    await reviewApi.getLog('session-1', { limit: 20, skip: 40 })
+    expect(requestedUrl(paged)).toBe(`${BASE}/api/sessions/session-1/review/log?limit=20&skip=40`)
+  })
+
   it('posts the kind and explicit source to ai-generate with generation headroom', async () => {
     setBaseUrl(BASE)
     const fetchMock = mockFetch({ state: 'ok', kind: 'review', text: 'fine', includedFiles: 1, totalFiles: 1, truncated: false })

@@ -1594,3 +1594,45 @@ it('uses the same no-head revision as the full status for an unborn repository',
   expect(revision.state).toBe('no_head')
   expect(revision.snapshot).toBe(full.snapshot)
 })
+
+describe('ReviewService getLog', () => {
+  it('keeps subjects containing pipes and newlines intact through -z parsing', async () => {
+    const repo = await initRepo()
+    await write(repo, 'a.txt', 'one\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-m', 'feat | pipe subject', '-m', 'body paragraph')
+    await write(repo, 'a.txt', 'one\ntwo\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-m', 'plain second')
+    const service = makeService(repo)
+
+    const result = await service.getLog(SESSION)
+    expect(result.state).toBe('ok')
+    expect(result.commits.map((commit) => commit.subject)).toEqual(['plain second', 'feat | pipe subject'])
+    expect(result.commits[1]!.author).toBe('Review Service')
+    expect(result.hasMore).toBe(false)
+  })
+
+  it('clamps limit and skip instead of trusting the caller', async () => {
+    const repo = await initRepo()
+    await write(repo, 'a.txt', 'one\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-m', 'first')
+    await write(repo, 'a.txt', 'one\ntwo\n')
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-m', 'second')
+    const service = makeService(repo)
+
+    const zero = await service.getLog(SESSION, { limit: 0 })
+    expect(zero.commits.map((commit) => commit.subject)).toEqual(['second'])
+    expect(zero.hasMore).toBe(true)
+
+    const negativeSkip = await service.getLog(SESSION, { skip: -5 })
+    expect(negativeSkip.commits.map((commit) => commit.subject)).toEqual(['second', 'first'])
+
+    const beyondEnd = await service.getLog(SESSION, { skip: 10 })
+    expect(beyondEnd.state).toBe('ok')
+    expect(beyondEnd.commits).toEqual([])
+    expect(beyondEnd.hasMore).toBe(false)
+  })
+})

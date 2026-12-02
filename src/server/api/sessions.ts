@@ -956,6 +956,19 @@ async function handleSessionReviewRoute(
     return await runReviewRequest(() => reviewService.getSyncState(sessionId))
   }
 
+  if (reviewResource === 'log') {
+    if (req.method !== 'GET') return reviewMethodNotAllowed(req)
+    const readIntParam = (name: string): number | undefined => {
+      const raw = url.searchParams.get(name)
+      if (raw === null) return undefined
+      if (!/^\d+$/.test(raw)) throw ApiError.badRequest(`${name} must be a non-negative integer`)
+      return Number(raw)
+    }
+    const limit = readIntParam('limit')
+    const skip = readIntParam('skip')
+    return await runReviewRequest(() => reviewService.getLog(sessionId, { limit, skip }))
+  }
+
   if (!REVIEW_WRITE_RESOURCES.has(reviewResource)) {
     throw ApiError.notFound(`Unknown review resource: ${reviewResource}`)
   }
