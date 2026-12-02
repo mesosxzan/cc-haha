@@ -668,7 +668,7 @@ export const kr: Record<TranslationKey, string> = {
   "h5Settings.credentialRequired": "요청 주소 또는 네트워크 프록시를 변경할 때는 모델 또는 이미지 모델의 API 키를 다시 입력하세요. 컴퓨터에 저장된 키를 새 경로로 자동 전송할 수 없습니다.",
   "h5Settings.scope": "모델 및 에이전트 설정은 연결된 컴퓨터에 적용됩니다. 데스크톱 관리 및 원격 접속 제어는 데스크톱에서 진행하세요.",
   "h5Settings.providerPrivacy": "저장된 API 키는 표시되지 않습니다. 편집할 때 비워 두면 기존 키를 유지하고 새 키를 입력하면 교체됩니다. 공식 계정 로그인과 연결 테스트는 데스크톱에서 진행하세요.",
-  "h5Settings.browserOnly": "화면 모양과 인터페이스 언어는 이 브라우저에만 적용됩니다.",
+  "h5Settings.browserOnly": "기본 화면 모양과 인터페이스 언어는 이 브라우저에만 적용되며, 스킨은 데스크톱 클라이언트와 공유됩니다.",
   "h5Settings.agentPreferences": "에이전트 기본 설정",
   "h5Settings.agentPreferencesHint": "이 기본 설정은 데스크톱과 공유됩니다. 기존 세션에 적용하려면 다시 시작해야 할 수 있습니다.",
   "h5Settings.effort": "추론 강도",

@@ -665,7 +665,7 @@ export const en = {
   "h5Settings.credentialRequired": "When changing a request URL or network proxy, enter the model or image API key again. Keys saved on the computer cannot be sent automatically through a new route.",
   "h5Settings.scope": "Model and agent settings apply to the connected computer. Desktop administration and remote-access controls remain on the desktop.",
   "h5Settings.providerPrivacy": "Saved API keys are never shown here. Leave the key blank when editing to keep it, or enter a replacement. Official account sign-in and connection testing are available on the desktop.",
-  "h5Settings.browserOnly": "Appearance and interface language apply only to this browser.",
+  "h5Settings.browserOnly": "Base appearance and interface language apply only to this browser; skins are shared with the desktop client.",
   "h5Settings.agentPreferences": "Agent preferences",
   "h5Settings.agentPreferencesHint": "These defaults are shared with the desktop. Existing sessions may keep their current behavior until restarted.",
   "h5Settings.effort": "Reasoning effort",

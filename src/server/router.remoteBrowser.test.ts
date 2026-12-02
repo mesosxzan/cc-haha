@@ -3,6 +3,8 @@ import { handleApiRequest } from './router.js'
 import { ProviderService } from './services/providerService.js'
 import { SettingsService } from './services/settingsService.js'
 import { conversationService } from './services/conversationService.js'
+import { ThemeService } from './services/themeService.js'
+import { deleteSideChat, getSideChat } from './services/sideChatRegistry.js'
 import type { SavedProvider } from './types/provider.js'
 
 const provider: SavedProvider = {
@@ -20,6 +22,17 @@ function request(pathname: string, method = 'GET', body?: unknown, remoteBrowser
   return handleApiRequest(req, url, { remoteBrowser })
 }
 
+const themeSnapshot = {
+  state: { activeCustomThemeId: null, lightCustomThemeId: null, darkCustomThemeId: null },
+  themes: [], preview: null, canUndoPreview: false, revision: 1,
+}
+const themeRecord = {
+  id: 'fixture-theme', name: 'Fixture Skin', baseGround: 'light', tokens: { '--cc-bg': '#FFFFFF' },
+  swatch: { background: '#FFFFFF', accent: '#0169CC', text: '#1A1C1F' },
+  contrast: { passed: true, issues: [] }, compiledTokens: { '--cc-bg': '#FFFFFF' },
+}
+const themeAsset = { id: 'fixture-asset', ref: 'asset:fixture-asset', mimeType: 'image/png', sizeBytes: 1, createdAt: '2026-01-01T00:00:00.000Z' }
+
 beforeEach(() => {
   // All persistence and runtime boundaries are substituted before any request.
   spyOn(ProviderService.prototype, 'getProvider').mockResolvedValue(structuredClone(provider))
@@ -32,6 +45,23 @@ beforeEach(() => {
   spyOn(SettingsService.prototype, 'updateUserSettings').mockResolvedValue(undefined)
   spyOn(SettingsService.prototype, 'getAgentTeamsEnabled').mockResolvedValue(true)
   spyOn(conversationService, 'getActiveSessions').mockReturnValue([])
+  // Themes are shared server state; every persistence boundary is substituted
+  // so remote-route checks never read or write the real ~/.claude/themes.
+  spyOn(conversationService, 'stopSessionAndWait').mockResolvedValue(undefined)
+  spyOn(ThemeService.prototype, 'getSnapshot').mockResolvedValue(themeSnapshot as never)
+  spyOn(ThemeService.prototype, 'listThemes').mockResolvedValue([])
+  spyOn(ThemeService.prototype, 'getTheme').mockResolvedValue(themeRecord as never)
+  spyOn(ThemeService.prototype, 'saveTheme').mockResolvedValue({ theme: themeRecord, snapshot: themeSnapshot } as never)
+  spyOn(ThemeService.prototype, 'deleteTheme').mockResolvedValue(themeSnapshot as never)
+  spyOn(ThemeService.prototype, 'previewTheme').mockResolvedValue({ draft: themeRecord, snapshot: themeSnapshot } as never)
+  spyOn(ThemeService.prototype, 'commitPreview').mockResolvedValue({ theme: themeRecord, snapshot: themeSnapshot } as never)
+  spyOn(ThemeService.prototype, 'undoPreview').mockResolvedValue({ draft: null, snapshot: themeSnapshot } as never)
+  spyOn(ThemeService.prototype, 'clearPreview').mockResolvedValue(themeSnapshot as never)
+  spyOn(ThemeService.prototype, 'setActiveTheme').mockResolvedValue(themeSnapshot as never)
+  spyOn(ThemeService.prototype, 'listAssets').mockResolvedValue([])
+  spyOn(ThemeService.prototype, 'saveAsset').mockResolvedValue(themeAsset as never)
+  spyOn(ThemeService.prototype, 'readAsset').mockResolvedValue({ bytes: new Uint8Array([1]), mimeType: 'image/png' })
+  spyOn(ThemeService.prototype, 'deleteAsset').mockResolvedValue(true)
 })
 afterEach(() => mock.restore())
 
@@ -181,5 +211,80 @@ describe('remote browser API routing', () => {
     expect(ProviderService.prototype.addProvider).not.toHaveBeenCalled()
     // Non-settings APIs retain the existing router behavior under remote context.
     expect((await request('/api/nonexistent')).status).toBe(404)
+  })
+})
+
+describe('remote browser theme routes', () => {
+  test('remote browsers list themes and apply saved skins or the built-in default per scope', async () => {
+    const listed = await request('/api/themes')
+    expect(listed.status).toBe(200)
+    expect(await listed.json()).toMatchObject({ state: themeSnapshot.state, themes: [] })
+    for (const scope of ['active', 'light', 'dark']) {
+      const response = await request('/api/themes/active', 'POST', { customThemeId: 'fixture-theme', scope })
+      expect(response.status).toBe(200)
+      expect(ThemeService.prototype.setActiveTheme).toHaveBeenLastCalledWith({ customThemeId: 'fixture-theme', scope, clearPreview: true })
+    }
+    expect((await request('/api/themes/active', 'POST', { customThemeId: null })).status).toBe(200)
+    expect(ThemeService.prototype.setActiveTheme).toHaveBeenLastCalledWith({ customThemeId: null, scope: 'active', clearPreview: true })
+  })
+
+  test('remote browsers drive the preview lifecycle and saved-theme CRUD', async () => {
+    const body = { name: 'Fixture Skin', baseGround: 'light', tokens: { '--cc-bg': '#FFFFFF' } }
+    expect((await request('/api/themes', 'POST', body)).status).toBe(201)
+    expect((await request('/api/themes/preview', 'POST', body)).status).toBe(200)
+    expect((await request('/api/themes/preview/undo', 'POST')).status).toBe(200)
+    expect((await request('/api/themes/preview/commit', 'POST', { name: 'Fixture Skin' })).status).toBe(200)
+    expect((await request('/api/themes/preview/clear', 'POST')).status).toBe(200)
+    expect((await request('/api/themes/fixture-theme')).status).toBe(200)
+    expect((await request('/api/themes/fixture-theme', 'PUT', body)).status).toBe(200)
+    expect((await request('/api/themes/fixture-theme', 'DELETE')).status).toBe(200)
+    const exported = await request('/api/themes/fixture-theme/export-pack')
+    expect(exported.status).toBe(200)
+    expect(exported.headers.get('content-type')).toBe('application/zip')
+  })
+
+  test('remote browsers manage assets and import skin packs', async () => {
+    expect((await request('/api/themes/assets')).status).toBe(200)
+    expect((await request('/api/themes/assets', 'POST', { dataBase64: 'AQ==', name: 'fixture' })).status).toBe(201)
+    expect((await request('/api/themes/assets/fixture-asset')).status).toBe(200)
+    expect((await request('/api/themes/assets/fixture-asset', 'DELETE')).status).toBe(200)
+    const imported = await request('/api/themes/import-pack', 'POST', { name: 'Fixture Skin', baseGround: 'light', tokens: { '--cc-bg': '#FFFFFF' } })
+    expect(imported.status).toBe(201)
+    expect(ThemeService.prototype.saveTheme).toHaveBeenCalled()
+  })
+
+  test('remote browsers create and close ephemeral DIY sessions', async () => {
+    const created = await request('/api/themes/diy-session', 'POST', { permissionMode: 'bypassPermissions' })
+    expect(created.status).toBe(200)
+    const { sessionId } = await created.json() as { sessionId: string }
+    expect(sessionId.startsWith('side-theme-')).toBe(true)
+    try {
+      const closed = await request(`/api/themes/diy-session/${sessionId}`, 'DELETE')
+      expect(closed.status).toBe(200)
+      expect(conversationService.stopSessionAndWait).toHaveBeenCalledWith(sessionId)
+      expect(getSideChat(sessionId)).toBeUndefined()
+    } finally {
+      deleteSideChat(sessionId)
+    }
+    expect((await request('/api/themes/diy-session/side-theme-missing', 'DELETE')).status).toBe(404)
+  })
+
+  test('rejects unsupported theme route shapes remotely while desktop keeps full access', async () => {
+    for (const [pathname, method] of [
+      ['/api/themes', 'DELETE'], ['/api/themes', 'PUT'], ['/api/themes/active', 'GET'],
+      ['/api/themes/preview', 'GET'], ['/api/themes/preview/bogus', 'POST'], ['/api/themes/preview/undo/extra', 'POST'],
+      ['/api/themes/assets/fixture-asset', 'PUT'], ['/api/themes/assets/fixture-asset/extra', 'GET'],
+      ['/api/themes/import-pack', 'GET'], ['/api/themes/diy-session', 'GET'], ['/api/themes/diy-session/x/extra', 'DELETE'],
+      ['/api/themes/fixture-theme/export-pack', 'POST'], ['/api/themes/fixture-theme/other', 'GET'], ['/api/themes/x/y/z', 'GET'],
+    ] as const) {
+      expect((await request(pathname, method)).status).toBe(403)
+    }
+    // Reserved ids must not reach the :id branch remotely.
+    expect((await request('/api/themes/preview', 'DELETE')).status).toBe(403)
+    expect((await request('/api/themes/state')).status).toBe(403)
+    // The desktop context keeps the pre-existing behavior for the same shapes.
+    expect((await request('/api/themes/preview/bogus', 'POST', undefined, false)).status).toBe(404)
+    expect((await request('/api/themes', 'DELETE', undefined, false)).status).toBe(405)
+    expect((await request('/api/themes/active', 'GET', undefined, false)).status).toBe(405)
   })
 })

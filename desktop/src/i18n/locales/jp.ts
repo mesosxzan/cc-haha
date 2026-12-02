@@ -666,7 +666,7 @@ export const jp: Record<TranslationKey, string> = {
   "h5Settings.credentialRequired": "リクエスト先の URL またはネットワークプロキシーを変更する場合は、モデルまたは画像モデルの API キーを再入力してください。パソコンに保存されたキーを新しい経路で自動送信することはできません。",
   "h5Settings.scope": "モデルとエージェントの設定は接続先のパソコンに適用されます。デスクトップ管理とリモートアクセスの制御はデスクトップで行ってください。",
   "h5Settings.providerPrivacy": "保存済み API キーは表示されません。編集時は空欄で既存のキーを保持するか、新しいキーを入力してください。公式アカウントのログインと接続テストはデスクトップで行ってください。",
-  "h5Settings.browserOnly": "外観と表示言語はこのブラウザーにのみ適用されます。",
+  "h5Settings.browserOnly": "基本の外観と表示言語はこのブラウザーにのみ適用されます。スキンはデスクトップクライアントと共有されます。",
   "h5Settings.agentPreferences": "エージェントの設定",
   "h5Settings.agentPreferencesHint": "これらの既定値はデスクトップと共有されます。既存のセッションへの適用には再起動が必要な場合があります。",
   "h5Settings.effort": "推論の強度",

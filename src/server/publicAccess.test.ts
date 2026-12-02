@@ -506,6 +506,29 @@ test('remote scheduled task routes stay restricted to the scheduler contract', (
   for (const [path, method] of [['/api/scheduled-tasks', 'DELETE'], ['/api/scheduled-tasks/runs', 'POST'], ['/api/scheduled-tasks/id/run', 'PUT'], ['/api/scheduled-tasks/id/runs/extra', 'GET'], ['/api/scheduled-tasks/id/unknown', 'POST']]) expect(allowed(path!, method!)).toBe(false)
 })
 
+test('remote theme routes share the desktop skin surface without extra shapes', () => {
+  const allowed = (path: string, method: string) => isPublicBusinessPathAllowed(new URL(path, 'https://fixture.test'), method)
+  for (const [path, method] of [
+    ['/api/themes', 'GET'], ['/api/themes', 'POST'], ['/api/themes/active', 'POST'],
+    ['/api/themes/preview', 'POST'], ['/api/themes/preview/undo', 'POST'], ['/api/themes/preview/commit', 'POST'], ['/api/themes/preview/clear', 'POST'],
+    ['/api/themes/assets', 'GET'], ['/api/themes/assets', 'POST'], ['/api/themes/assets/a1', 'GET'], ['/api/themes/assets/a1', 'DELETE'],
+    ['/api/themes/import-pack', 'POST'], ['/api/themes/diy-session', 'POST'], ['/api/themes/diy-session/side-theme-x', 'DELETE'],
+    ['/api/themes/my-skin', 'GET'], ['/api/themes/my-skin', 'PUT'], ['/api/themes/my-skin', 'DELETE'], ['/api/themes/my-skin/export-pack', 'GET'],
+    // Segment normalization matches the business router.
+    ['/api//themes/active/', 'POST'], ['/api//themes/', 'GET'],
+  ]) expect(allowed(path!, method!)).toBe(true)
+  for (const [path, method] of [
+    ['/api/themes', 'DELETE'], ['/api/themes', 'PUT'], ['/api/themes/active', 'GET'],
+    ['/api/themes/preview', 'GET'], ['/api/themes/preview/bogus', 'POST'], ['/api/themes/preview/undo/extra', 'POST'],
+    ['/api/themes/assets/a1', 'PUT'], ['/api/themes/assets/a1/extra', 'GET'],
+    ['/api/themes/import-pack', 'GET'], ['/api/themes/diy-session', 'GET'], ['/api/themes/diy-session/x/extra', 'DELETE'],
+    ['/api/themes/my-skin/export-pack', 'POST'], ['/api/themes/my-skin/other', 'GET'], ['/api/themes/x/y/z', 'GET'],
+    // Reserved keywords must never fall through to the :id branch.
+    ['/api/themes/preview', 'DELETE'], ['/api/themes/state', 'GET'], ['/api/themes/white', 'PUT'], ['/api/themes/dark', 'DELETE'],
+    ['/api/themes/active', 'DELETE'], ['/api/themes/assets', 'DELETE'], ['/api/themes/import-pack', 'PUT'], ['/api/themes/diy-session', 'DELETE'],
+  ]) expect(allowed(path!, method!)).toBe(false)
+})
+
 test('remote notification readiness is an exact read-only scheduler resource', () => {
   const endpoint = '/api/scheduled-tasks/notification-capabilities'
   const allowed = (path: string, method = 'GET') => isPublicBusinessPathAllowed(new URL(path, 'https://fixture.test'), method)

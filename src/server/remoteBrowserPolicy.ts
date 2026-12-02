@@ -55,6 +55,38 @@ export function remoteBrowserUseRouteAllowed(parts: string[], method: string): b
   return parts.length === 3 && parts[2] === 'config' && (method === 'GET' || method === 'PUT')
 }
 
+// Mirrors the reserved ids in themeSpec so a saved theme can never shadow a
+// route keyword through the :id branch below.
+const RESERVED_THEME_PATHS = new Set(['white', 'dark', 'preview', 'state', 'active', 'assets', 'import-pack', 'diy-session'])
+
+/**
+ * Themes are shared server state, so phones and remote browsers edit the same
+ * skins the desktop client sees. DIY sessions run at the same trust level as
+ * ordinary chat sessions, which remote browsers may already create.
+ */
+export function remoteThemeRouteAllowed(parts: string[], method: string): boolean {
+  if (parts.length === 2) return method === 'GET' || method === 'POST'
+  const sub = parts[2]
+  if (!sub) return false
+  if (sub === 'assets') {
+    if (parts.length === 3) return method === 'GET' || method === 'POST'
+    return parts.length === 4 && (method === 'GET' || method === 'DELETE')
+  }
+  if (sub === 'preview') {
+    if (method !== 'POST') return false
+    if (parts.length === 3) return true
+    return parts.length === 4 && ['undo', 'commit', 'clear'].includes(parts[3]!)
+  }
+  if (sub === 'active' || sub === 'import-pack') return parts.length === 3 && method === 'POST'
+  if (sub === 'diy-session') {
+    if (parts.length === 3) return method === 'POST'
+    return parts.length === 4 && method === 'DELETE'
+  }
+  if (RESERVED_THEME_PATHS.has(sub)) return false
+  if (parts.length === 3) return ['GET', 'PUT', 'DELETE'].includes(method)
+  return parts.length === 4 && parts[3] === 'export-pack' && method === 'GET'
+}
+
 export function hasOnlyRemoteBrowserUsePatchKeys(input: Record<string, unknown>): boolean {
   return Object.keys(input).every((key) => REMOTE_BROWSER_USE_WRITE_KEYS.has(key))
 }

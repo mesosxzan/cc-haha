@@ -10,6 +10,9 @@ import { useProviderStore } from '@/stores/providerStore'
 import { providersApi } from '@/api/providers'
 import { settingsApi } from '@/api/settings'
 import { modelsApi } from '@/api/models'
+import { themesApi, type CustomThemeItem, type ThemeStateSnapshot } from '@/api/themes'
+import { setBaseUrl } from '@/api/client'
+import { useCustomThemeStore } from '@/stores/customThemeStore'
 import type { SavedProvider } from '@/types/provider'
 
 vi.mock('../ActivitySettings', () => ({
@@ -33,11 +36,35 @@ const saved: SavedProvider = {
   id: 'fixture-provider', name: 'Fixture provider', presetId: 'custom', baseUrl: 'https://fixture.example', apiKey: '', apiFormat: 'anthropic',
   models: { main: 'fixture-model', haiku: 'fixture-model', sonnet: 'fixture-model', opus: 'fixture-model' },
 }
+
+const fixtureSkin: CustomThemeItem = {
+  schemaVersion: 1, id: 'fixture-skin', name: 'Fixture Skin', baseGround: 'light',
+  tokens: { '--cc-bg': '#FFFFFF' }, windowBackground: '#FFFFFF',
+  swatch: { sidebar: '#F6F6F6', background: '#FFFFFF', surface: '#FAFAFA', border: '#E8E8E8', borderStrong: '#737373', text: '#1A1C1F', mutedText: '#666666', accent: '#0169CC' },
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  compiledTokens: { '--cc-bg': '#FFFFFF' }, contrast: { passed: true, checkedPairs: 0, issues: [] },
+}
+let themeRevision = 0
+const themeSnapshot = (): ThemeStateSnapshot => ({
+  themes: [fixtureSkin],
+  state: { schemaVersion: 1, activeCustomThemeId: null, lightCustomThemeId: null, darkCustomThemeId: null },
+  preview: null, canUndoPreview: false, revision: ++themeRevision,
+})
+
 beforeEach(() => {
   publicAccess = false
   useSettingsStore.setState({ locale: 'en', outputStyle: 'default', responseLanguage: '', effortLevel: 'high', currentModel: { id: 'fixture-model', name: 'Fixture model', context: '', description: '', supportedReasoningEfforts: ['low', 'high'] } })
   useUIStore.setState({ activeSettingsTab: 'providers', pendingSettingsTab: null })
   useProviderStore.setState({ providers: [saved], activeId: null, hasLoadedProviders: true })
+  // Skins are shared server state on every runtime, including LAN browsers and
+  // the public tunnel; the theme store starts unloaded and fetches via the API.
+  setBaseUrl('http://192.168.1.20:3456')
+  useCustomThemeStore.setState({ themes: [], state: { schemaVersion: 1, activeCustomThemeId: null, lightCustomThemeId: null, darkCustomThemeId: null }, preview: null, canUndoPreview: false, revision: 0, loaded: false, loading: false, studioOpen: false, diySessionId: null, diySessionLoading: false, diySessionError: null })
+  vi.spyOn(themesApi, 'getAll').mockImplementation(async () => themeSnapshot())
+  vi.spyOn(themesApi, 'setActive').mockImplementation(async () => ({ snapshot: themeSnapshot() }))
+  vi.spyOn(themesApi, 'createTheme').mockImplementation(async () => ({ theme: fixtureSkin, snapshot: themeSnapshot() }))
+  vi.spyOn(themesApi, 'createDiySession').mockResolvedValue({ sessionId: 'side-theme-fixture', workDir: '/fixture', title: 'Theme DIY Studio', ephemeral: true })
+  vi.spyOn(themesApi, 'closeDiySession').mockResolvedValue({ sessionId: 'side-theme-fixture', closed: true })
   vi.spyOn(providersApi, 'list').mockResolvedValue({ providers: [saved], activeId: null })
   vi.spyOn(useSettingsStore.getState(), 'fetchAll').mockResolvedValue()
   vi.spyOn(providersApi, 'getSettings').mockResolvedValue({})
@@ -51,7 +78,7 @@ it('shows one grouped list: connection, provider, phone-editable preferences, an
   expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument()
-  expect(screen.getByText('Appearance and interface language apply only to this browser.')).toBeInTheDocument()
+  expect(screen.getByText('Base appearance and interface language apply only to this browser; skins are shared with the desktop client.')).toBeInTheDocument()
   const update = vi.spyOn(settingsApi, 'updateUser').mockResolvedValue({ ok: true })
   fireEvent.change(screen.getByLabelText('Output Style'), { target: { value: 'Learning' } })
   await waitFor(() => expect(update).toHaveBeenCalledWith({ outputStyle: 'Learning' }))
@@ -199,6 +226,36 @@ it.each(['dark', 'white'] as const)('changes browser appearance to %s without wr
   expect(useUIStore.getState().followSystemTheme).toBe(false)
   expect(window.localStorage.getItem('cc-haha-theme')).toBe(theme)
   expect(document.documentElement.style.colorScheme).toBe(theme === 'dark' ? 'dark' : 'light')
+  expect(update).not.toHaveBeenCalled()
+})
+
+it.each([false, true])('shows the skin gallery and DIY studio entry on remote browsers (publicAccess=%s)', async (isPublic) => {
+  publicAccess = isPublic
+  useUIStore.setState({ activeSettingsTab: 'general' })
+  render(<H5Settings />)
+  expect(screen.getByTestId('open-theme-diy-button')).toBeInTheDocument()
+  expect(screen.getByTestId('builtin-claude-skins-grid')).toBeInTheDocument()
+  expect(await screen.findByTestId('custom-theme-card-fixture-skin')).toBeInTheDocument()
+  expect(themesApi.getAll).toHaveBeenCalled()
+})
+
+it('applies a saved skin through the shared theme API without writing connected computer settings', async () => {
+  useUIStore.setState({ activeSettingsTab: 'general', theme: 'white', followSystemTheme: false })
+  const update = vi.spyOn(settingsApi, 'updateUser')
+  render(<H5Settings />)
+  const card = await screen.findByTestId('custom-theme-card-fixture-skin')
+  fireEvent.click(within(card).getByRole('button', { name: 'Fixture Skin' }))
+  await waitFor(() => expect(themesApi.setActive).toHaveBeenCalledWith({ customThemeId: 'fixture-skin', scope: 'active', clearPreview: true }))
+  expect(update).not.toHaveBeenCalled()
+})
+
+it('clears the shared skin slot when switching base appearance on a remote browser', async () => {
+  useUIStore.setState({ activeSettingsTab: 'general', theme: 'white', followSystemTheme: false })
+  const update = vi.spyOn(settingsApi, 'updateUser')
+  render(<H5Settings />)
+  fireEvent.change(screen.getByLabelText('Appearance'), { target: { value: 'dark' } })
+  await waitFor(() => expect(themesApi.setActive).toHaveBeenCalledWith({ customThemeId: null, scope: 'active', clearPreview: true }))
+  expect(useUIStore.getState().theme).toBe('dark')
   expect(update).not.toHaveBeenCalled()
 })
 

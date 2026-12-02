@@ -11,20 +11,8 @@ import { Button } from '@/components/ui/Button'
 import { SelectField, type SelectFieldProps } from '@/components/ui/SelectField'
 import type { ChatSendBehavior, ThemeMode, UserSettings, EffortLevel } from '@/types/settings'
 import { isDarkTheme } from '@/types/settings'
-import { isPublicAccessRuntime } from '@/lib/publicAccessRuntime'
-import { getServerBaseUrl } from '@/lib/desktopRuntime'
 import { CustomThemeGallery } from '@/features/themeDiy/CustomThemeGallery'
 import { SettingsHelpTopic } from './SettingsHelpTopic'
-
-function isLocalLoopbackServer(): boolean {
-  if (isPublicAccessRuntime()) return false
-  try {
-    const { hostname } = new URL(getServerBaseUrl())
-    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '[::1]'
-  } catch {
-    return false
-  }
-}
 
 type H5AppearanceOption = 'system' | ThemeMode
 
@@ -39,12 +27,11 @@ export function H5GeneralSettings() {
   const openThemeDiyStudio = useCustomThemeStore((state) => state.openStudio)
   const selectCustomTheme = useCustomThemeStore((state) => state.selectCustomTheme)
   const selectBuiltinTheme = useCustomThemeStore((state) => state.selectBuiltinTheme)
-  const themeDiyAvailable = isLocalLoopbackServer()
   useEffect(() => {
-    if (themeDiyAvailable && !customThemesLoaded) {
+    if (!customThemesLoaded) {
       void loadCustomThemes()
     }
-  }, [themeDiyAvailable, customThemesLoaded, loadCustomThemes])
+  }, [customThemesLoaded, loadCustomThemes])
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const save = async (patch: Partial<UserSettings>) => {
@@ -100,17 +87,15 @@ export function H5GeneralSettings() {
       title={t('settings.general.appearanceTitle')}
       description={t('h5Settings.browserOnly')}
       action={
-        themeDiyAvailable ? (
-          <Button
-            size="sm"
-            variant="tonal-outline"
-            data-testid="open-theme-diy-button"
-            icon={<Palette className="h-3.5 w-3.5" strokeWidth={1.75} />}
-            onClick={() => void openThemeDiyStudio({ preferWindow: false })}
-          >
-            {t('themeDiy.entryButton')}
-          </Button>
-        ) : undefined
+        <Button
+          size="sm"
+          variant="tonal-outline"
+          data-testid="open-theme-diy-button"
+          icon={<Palette className="h-3.5 w-3.5" strokeWidth={1.75} />}
+          onClick={() => void openThemeDiyStudio({ preferWindow: false })}
+        >
+          {t('themeDiy.entryButton')}
+        </Button>
       }
     >
       <SettingsGroup>
@@ -124,29 +109,27 @@ export function H5GeneralSettings() {
               return
             }
             useUIStore.getState().setFollowSystemTheme(false)
-            if (themeDiyAvailable) void selectBuiltinTheme(value)
+            void selectBuiltinTheme(value)
             void settings.setTheme(value)
           },
         })}
-        {themeDiyAvailable && (
-          <SettingsBlock className="px-4 pb-4 pt-1">
-            <CustomThemeGallery
-              preferWindow={false}
-              groundFilter={followSystemTheme ? (isDarkTheme(theme) ? 'dark' : 'light') : undefined}
-              selectedThemeId={
-                followSystemTheme
-                  ? (isDarkTheme(theme) ? customThemeState.darkCustomThemeId : customThemeState.lightCustomThemeId)
-                  : customThemeState.activeCustomThemeId
-              }
-              onSelect={(themeId) =>
-                void selectCustomTheme(
-                  themeId,
-                  followSystemTheme ? (isDarkTheme(theme) ? 'dark' : 'light') : 'active',
-                )
-              }
-            />
-          </SettingsBlock>
-        )}
+        <SettingsBlock className="px-4 pb-4 pt-1">
+          <CustomThemeGallery
+            preferWindow={false}
+            groundFilter={followSystemTheme ? (isDarkTheme(theme) ? 'dark' : 'light') : undefined}
+            selectedThemeId={
+              followSystemTheme
+                ? (isDarkTheme(theme) ? customThemeState.darkCustomThemeId : customThemeState.lightCustomThemeId)
+                : customThemeState.activeCustomThemeId
+            }
+            onSelect={(themeId) =>
+              void selectCustomTheme(
+                themeId,
+                followSystemTheme ? (isDarkTheme(theme) ? 'dark' : 'light') : 'active',
+              )
+            }
+          />
+        </SettingsBlock>
         {select<Locale>(t('settings.general.languageTitle'), { value: settings.locale, options: languages, onChange: settings.setLocale })}
       </SettingsGroup>
     </SettingsSection>

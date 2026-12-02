@@ -666,7 +666,7 @@ export const zh: Record<TranslationKey, string> = {
   "h5Settings.credentialRequired": "變更請求網址或網路代理時，請重新填寫主模型或圖片模型的 API Key，不能將電腦已儲存的金鑰自動透過新路徑傳送。",
   "h5Settings.scope": "模型及 Agent 設定會套用至連接的電腦。桌面管理及遠端存取控制仍需在桌面操作。",
   "h5Settings.providerPrivacy": "不會顯示已儲存的 API Key。編輯時留空可保留原金鑰，或輸入新金鑰取代。官方帳戶登入及連線測試請在桌面完成。",
-  "h5Settings.browserOnly": "外觀和介面語言僅套用於目前瀏覽器。",
+  "h5Settings.browserOnly": "基礎外觀和介面語言僅套用於目前瀏覽器；皮膚與桌面用戶端共享。",
   "h5Settings.agentPreferences": "Agent 偏好",
   "h5Settings.agentPreferencesHint": "這些預設設定與桌面共用，現有對話可能需要重新啟動才會套用。",
   "h5Settings.effort": "推理強度",
