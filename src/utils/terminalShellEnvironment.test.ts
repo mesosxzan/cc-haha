@@ -71,6 +71,37 @@ describe('terminal shell environment', () => {
     expect(env?.PATH?.split(path.delimiter)[0]).toBe(nodeBin)
   })
 
+  it.skipIf(process.platform === 'win32')('does not leak prompt variables from the capture shell', async () => {
+    // Regression: the capture shell exports PS1/PROMPT (interactive shells
+    // don't). Leaking them into a remote terminal defeats `[[ -z $PS1 ]]`
+    // style rc guards, showing up as a missing/garbled prompt on Linux H5.
+    const shellPath = path.join(tmpDir, 'zsh')
+    await writeFakeZsh(shellPath)
+    await writeFile(
+      path.join(tmpDir, '.zshrc'),
+      ['export PS1="leaked-prompt"', 'export PROMPT="leaked-prompt"', ''].join('\n'),
+    )
+
+    const env = await getTerminalShellEnvironment({
+      HOME: tmpDir,
+      SHELL: shellPath,
+      PATH: '/usr/bin:/bin',
+      // The app process itself may carry prompt variables; those must not
+      // reach a spawned terminal either.
+      PS1: 'app-prompt',
+      PROMPT: 'app-prompt',
+    })
+
+    expect(env?.PS1).toBeUndefined()
+    expect(env?.PROMPT).toBeUndefined()
+    const merged = mergeTerminalShellEnvironment(
+      { HOME: tmpDir, PS1: 'app-prompt', PROMPT: 'app-prompt' },
+      env,
+    )
+    expect(merged.PS1).toBeUndefined()
+    expect(merged.PROMPT).toBeUndefined()
+  })
+
   it('merges shell PATH before base PATH while preserving app env overrides', () => {
     const basePath = ['/usr/bin', '/bin'].join(path.delimiter)
     const shellPath = ['/opt/homebrew/bin', '/usr/bin'].join(path.delimiter)

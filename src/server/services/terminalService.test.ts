@@ -58,10 +58,20 @@ describe('terminalService (python3 pty wrapper)', () => {
       HOME: process.env.HOME,
       SHELL: process.env.SHELL,
       CC_HAHA_DISABLE_TERMINAL_SHELL_ENV: process.env.CC_HAHA_DISABLE_TERMINAL_SHELL_ENV,
+      PS1: process.env.PS1,
+      LANG: process.env.LANG,
+      LC_ALL: process.env.LC_ALL,
+      LC_CTYPE: process.env.LC_CTYPE,
     }
     process.env.HOME = sandboxDir
     process.env.SHELL = '/bin/bash'
     process.env.CC_HAHA_DISABLE_TERMINAL_SHELL_ENV = '1'
+    // Minimal deployment environments (docker/systemd) lack locale vars and
+    // may carry stray prompt variables; make both states deterministic.
+    delete process.env.PS1
+    delete process.env.LANG
+    delete process.env.LC_ALL
+    delete process.env.LC_CTYPE
     // os.homedir() caches from the real environment at startup; register the
     // sandbox explicitly so remote-root checks are deterministic. Clear first:
     // under the quality gate, earlier shards may have registered the real /tmp
@@ -107,6 +117,26 @@ describe('terminalService (python3 pty wrapper)', () => {
     await waitUntil(() => h2.exits.length > 0)
     expect(h2.text()).toContain('40 120')
     expect(h2.exits).toEqual([0])
+  }, 20_000)
+
+  test.skipIf(!POSIX)('applies a UTF-8 locale and drops leaked prompt variables', async () => {
+    // Regression: Linux H5 deployments without a UTF-8 locale broke CJK in
+    // the shell, and a leaked PS1 from the env capture defeated rc prompt
+    // guards, leaving the terminal without a usable prompt.
+    process.env.PS1 = 'leaked-prompt'
+    process.env.LANG = 'POSIX'
+    const h = harness()
+    const result = await spawnTerminalSession({ cols: 80, rows: 24, cwd: sandboxDir }, h.events)
+    writeTerminalSession(result.session_id, 'echo "PS1=[$PS1] LANG=[$LANG] LC_ALL=[$LC_ALL] LC_CTYPE=[$LC_CTYPE]"; exit 0\n')
+    await waitUntil(() => h.exits.length > 0)
+    // The echoed command line also contains the literal `PS1=[$PS1]`; only
+    // the expanded output line starts with a bracketed value.
+    const reported = h.text().split('\n').find((line) => /^PS1=\[[^\$]/.test(line)) ?? ''
+    expect(reported).not.toBe('')
+    expect(reported).not.toContain('leaked-prompt')
+    for (const key of ['LANG', 'LC_ALL', 'LC_CTYPE']) {
+      expect(reported).toMatch(new RegExp(`${key}=\\[[^\\]]*UTF-8\\]`))
+    }
   }, 20_000)
 
   test.skipIf(!POSIX)('kill terminates a running shell', async () => {

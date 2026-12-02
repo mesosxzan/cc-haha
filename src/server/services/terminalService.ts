@@ -17,6 +17,16 @@ def write_all(fd, data):
         n = os.write(fd, data)
         data = data[n:]
 
+def ensure_utf8(env):
+    # Minimal deployment environments (docker, systemd units) often lack a
+    # UTF-8 locale, which breaks CJK input/output inside the shell. Mirrors the
+    # desktop terminal's ensureUtf8Locale.
+    fallback = 'en_US.UTF-8' if sys.platform == 'darwin' else 'C.UTF-8'
+    for key in ('LANG', 'LC_CTYPE', 'LC_ALL'):
+        value = env.get(key, '')
+        if 'utf8' not in value.strip().lower().replace('-', ''):
+            env[key] = fallback
+
 spec = json.loads(base64.b64decode(sys.argv[1]))
 pid, fd = pty.fork()
 if pid == 0:
@@ -24,6 +34,7 @@ if pid == 0:
     env.update(spec.get('env', {}))
     env['TERM'] = 'xterm-256color'
     env['COLORTERM'] = 'truecolor'
+    ensure_utf8(env)
     try:
         os.chdir(spec['cwd'])
     except OSError:

@@ -96,6 +96,12 @@ function parseNullDelimitedEnv(
     env[entry.slice(0, equals)] = entry.slice(equals + 1)
   }
 
+  // The capture shell exports PS1/PROMPT even though interactive shells don't.
+  // Leaking them into a real terminal defeats `[[ -z $PS1 ]]` style rc guards
+  // and shows up as a missing/garbled prompt; prompt variables must stay local
+  // to the shell that owns the TTY.
+  delete env.PS1
+  delete env.PROMPT
   return env
 }
 
@@ -172,11 +178,16 @@ export function mergeTerminalShellEnvironment(
   }
 
   const mergedPath = mergePathLists(shellEnv.PATH, baseEnv.PATH)
-  return {
+  const merged = {
     ...shellEnv,
     ...baseEnv,
     ...(mergedPath ? { PATH: mergedPath } : {}),
   }
+  // Prompt variables belong to the shell that owns the TTY, never to the
+  // environment handed to a spawned shell (see parseNullDelimitedEnv).
+  delete merged.PS1
+  delete merged.PROMPT
+  return merged
 }
 
 export async function getProcessEnvWithTerminalShellEnvironment(): Promise<
