@@ -156,7 +156,7 @@ describe('image generation protocol settings', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'AruHub' }))
     expect(dialog.getByRole('combobox', { name: 'Image API protocol' })).toHaveValue('xai_images')
     expect(dialog.getByRole('textbox', { name: /Image model/ })).toHaveValue('grok-image-fixture')
-    fireEvent.click(dialog.getByRole('button', { name: 'Atlas Cloud' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Modelflare' }))
     expect(dialog.getByRole('switch', { name: 'Enable image generation' })).not.toBeChecked()
     fireEvent.click(dialog.getByRole('switch', { name: 'Enable image generation' }))
     expect(dialog.getByRole('combobox', { name: 'Image API protocol' })).toHaveValue('openai_images')
@@ -187,10 +187,10 @@ describe('active sponsor providers', () => {
     const dialog = within(screen.getByRole('dialog'))
     const sponsor = dialog.getByRole('button', { name: 'AruHub' })
     expect(sponsor.parentElement?.firstElementChild).toBe(sponsor)
-    expect(sponsor.parentElement).toBe(dialog.getByRole('button', { name: 'Atlas Cloud' }).parentElement)
+    expect(sponsor.parentElement).toBe(dialog.getByRole('button', { name: 'Modelflare' }).parentElement)
     expect(within(sponsor).getByText('New')).toBeInTheDocument()
     expect(within(sponsor).getByLabelText('Sponsor')).toBeInTheDocument()
-    expect(within(dialog.getByRole('button', { name: 'Atlas Cloud' })).queryByLabelText('Sponsor')).not.toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Atlas Cloud' })).not.toBeInTheDocument()
     fireEvent.click(sponsor)
     expect(dialog.getByDisplayValue('https://agent.aruhub.com')).toBeInTheDocument()
     expect(dialog.getAllByDisplayValue('claude-opus-5-5')).toHaveLength(2)
@@ -253,12 +253,12 @@ describe('active sponsor providers', () => {
     const dialog = within(screen.getByRole('dialog'))
     const sponsor = dialog.getByRole('button', { name: 'Modelflare' })
     expect(sponsor.previousElementSibling).toBe(dialog.getByRole('button', { name: 'AruHub' }))
-    expect(sponsor.nextElementSibling).toBe(dialog.getByRole('button', { name: 'Atlas Cloud' }))
+    expect(sponsor.nextElementSibling).toBeNull()
     expect(within(sponsor).getByText('New')).toBeInTheDocument()
     expect(within(sponsor).getByLabelText('Sponsor')).toBeInTheDocument()
     expect(sponsor.querySelector('img')?.getAttribute('src')).toContain('modelflare-logo')
     expect(dialog.getByRole('button', { name: 'AruHub' }).querySelector('img')?.getAttribute('src')).toContain('aruhub-logo')
-    expect(dialog.getByRole('button', { name: 'Atlas Cloud' }).querySelector('img')).toBeNull()
+    expect(dialog.queryByRole('button', { name: 'Atlas Cloud' })).not.toBeInTheDocument()
     expect(dialog.queryByRole('button', { name: 'ApiSmart' })).not.toBeInTheDocument()
 
     fireEvent.click(sponsor)
@@ -330,13 +330,33 @@ describe('active sponsor providers', () => {
   })
 
   it('does not warn about the endpoint while a preset keeps its own protocol', async () => {
-    render(<ProviderSettings />)
-    fireEvent.click(await screen.findByRole('button', { name: /Add Model/ }))
-    const dialog = within(screen.getByRole('dialog'))
-    fireEvent.click(dialog.getByRole('button', { name: 'Atlas Cloud' }))
+    const originalPresets = useProviderStore.getState().presets
+    useProviderStore.setState({
+      presets: [
+        ...BUNDLED_PROVIDER_PRESETS,
+        {
+          id: 'openai-chat-fixture',
+          name: 'OpenAI Chat Fixture',
+          baseUrl: 'https://openai-fixture.invalid',
+          apiFormat: 'openai_chat',
+          defaultModels: { main: 'fixture-model', haiku: 'fixture-model', sonnet: 'fixture-model', opus: 'fixture-model' },
+          needsApiKey: true,
+          websiteUrl: '',
+        },
+      ],
+    })
+    try {
+      render(<ProviderSettings />)
+      fireEvent.click(await screen.findByRole('button', { name: /Add Model/ }))
+      const dialog = within(screen.getByRole('dialog'))
+      fireEvent.click(dialog.getByRole('button', { name: 'OpenAI Chat Fixture' }))
 
-    expect(dialog.getByRole('button', { name: /OpenAI Chat Completions \(proxy\)/ })).toBeInTheDocument()
-    expect(dialog.queryByText(/point the base URL at an endpoint that serves it/)).not.toBeInTheDocument()
+      expect(dialog.getByRole('button', { name: /OpenAI Chat Completions \(proxy\)/ })).toBeInTheDocument()
+      expect(dialog.queryByText(/point the base URL at an endpoint that serves it/)).not.toBeInTheDocument()
+    } finally {
+      cleanup()
+      useProviderStore.setState({ presets: originalPresets })
+    }
   })
 
   it('preserves image generation disabled on an older saved ApiSmart provider', async () => {
@@ -361,8 +381,30 @@ describe('active sponsor providers', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Add Model/ }))
     const dialog = within(screen.getByRole('dialog'))
-    expect(dialog.getByRole('button', { name: 'Atlas Cloud' })).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: 'Modelflare' })).toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Atlas Cloud' })).not.toBeInTheDocument()
     expect(dialog.queryByRole('button', { name: 'ApiSmart' })).not.toBeInTheDocument()
+  })
+
+  it('keeps a saved Atlas Cloud provider editable while no longer offering it as a new provider', async () => {
+    vi.mocked(providersApi.list).mockResolvedValue({ providers: [{
+      ...savedProviders[0]!, id: 'old-atlascloud', presetId: 'atlascloud', name: 'Atlas Cloud',
+      baseUrl: 'https://api.atlascloud.ai', apiFormat: 'openai_chat',
+    }], activeId: null })
+    render(<ProviderSettings />)
+    const card = await screen.findByTestId('provider-old-atlascloud')
+    expect(card).toHaveTextContent('Atlas Cloud')
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+    const editDialog = within(screen.getByRole('dialog'))
+    expect(editDialog.getByDisplayValue('https://api.atlascloud.ai')).toBeInTheDocument()
+    expect(editDialog.queryByRole('button', { name: /Get API Key/ })).not.toBeInTheDocument()
+    fireEvent.click(editDialog.getByRole('button', { name: 'Cancel' }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Model/ }))
+    const addDialog = within(screen.getByRole('dialog'))
+    expect(addDialog.getByRole('button', { name: 'Modelflare' })).toBeInTheDocument()
+    expect(addDialog.queryByRole('button', { name: 'Atlas Cloud' })).not.toBeInTheDocument()
   })
 })
 
@@ -416,10 +458,11 @@ describe('OpenAI protocol base URL guidance', () => {
     expect(dialog.getByDisplayValue('https://my.gateway.dev/v1')).toBeInTheDocument()
   })
 
-  it('keeps the endpoint of an OpenAI-native preset when switching between OpenAI protocols', async () => {
+  it('keeps an OpenAI endpoint ending in /v1 when switching between OpenAI protocols', async () => {
     const dialog = await openAddDialog()
-    fireEvent.click(dialog.getByRole('button', { name: 'Atlas Cloud' }))
-    expect(dialog.getByDisplayValue('https://api.atlascloud.ai/v1')).toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: 'Custom API' }))
+    await pickApiFormat(dialog, /Anthropic Messages \(native\)/, /OpenAI Chat Completions \(proxy\)/)
+    fireEvent.change(dialog.getByRole('textbox', { name: /^Base URL/ }), { target: { value: 'https://api.atlascloud.ai/v1' } })
 
     await pickApiFormat(dialog, /OpenAI Chat Completions \(proxy\)/, /OpenAI Responses API/)
 
@@ -577,7 +620,8 @@ describe('retired sponsor providers', () => {
     for (const provider of savedProviders) {
       expect(dialog.queryByRole('button', { name: provider.name })).not.toBeInTheDocument()
     }
-    expect(dialog.getByRole('button', { name: 'Atlas Cloud' })).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: 'Modelflare' })).toBeInTheDocument()
+    expect(dialog.queryByRole('button', { name: 'Atlas Cloud' })).not.toBeInTheDocument()
     expect(dialog.getByRole('button', { name: 'Custom API' })).toBeInTheDocument()
   })
 
@@ -1045,7 +1089,10 @@ describe('OpenCode Go provider', () => {
     }], activeId: null })
     render(<ProviderSettings />)
     const card = await screen.findByTestId('provider-saved-opencode-go')
-    expect(within(card).getByText('Multi-protocol')).toBeInTheDocument()
+    const formatBadge = within(card).getByText('Multi-protocol')
+    expect(formatBadge).toBeInTheDocument()
+    expect(formatBadge).toHaveClass('border-[var(--color-border)]', 'text-[var(--color-text-secondary)]')
+    expect(formatBadge).not.toHaveClass('bg-[var(--color-warning-container)]')
     expect(within(card).queryByText('OpenAI Chat')).not.toBeInTheDocument()
   })
 
@@ -1055,8 +1102,13 @@ describe('OpenCode Go provider', () => {
     const dialog = within(screen.getByRole('dialog'))
     fireEvent.click(dialog.getByRole('button', { name: 'OpenCode Go' }))
 
-    expect(dialog.getByText('OpenAI Chat Completions (proxy)')).toBeInTheDocument()
+    const fixedFormat = dialog.getByText('OpenAI Chat Completions (proxy)')
+    expect(fixedFormat).toBeInTheDocument()
+    expect(fixedFormat).toHaveClass('rounded-[var(--radius-card-inner)]')
     expect(dialog.getByText(/picks the protocol per model/)).toBeInTheDocument()
+    // Info help IconButtons use the standard control radius rather than shape="circle".
+    expect(dialog.getByRole('button', { name: 'Base URL help' })).not.toHaveClass('rounded-full')
+    expect(dialog.getByRole('button', { name: 'Network proxy mode setting help' })).not.toHaveClass('rounded-full')
     // A record-level format cannot express the per-model split, so the server
     // ignores it; leaving a dropdown here would offer a switch that does nothing.
     expect(dialog.queryByRole('button', { name: /OpenAI Chat Completions \(proxy\)|Anthropic Messages/ })).toBeNull()
@@ -1220,7 +1272,15 @@ describe('provider list tabs and search', () => {
 
     const match = screen.getByTestId('provider-saved-qiniuai')
     expect(screen.queryByTestId('provider-saved-fennoai')).not.toBeInTheDocument()
-    expect(within(match).getAllByText(/^deepseek$/i, { selector: 'mark' })).toHaveLength(2)
+    const marks = within(match).getAllByText(/^deepseek$/i, { selector: 'mark' })
+    expect(marks).toHaveLength(2)
+    for (const mark of marks) {
+      expect(mark).toHaveClass(
+        'rounded-[var(--radius-xs)]',
+        'bg-[var(--color-search-highlight)]',
+        'text-[var(--color-on-search-highlight)]',
+      )
+    }
     expect(screen.getByRole('tab', { name: /API Key/ })).toHaveTextContent(/API Key\s*1/)
     // A filtered list is not an order to drag within.
     expect(screen.queryByRole('button', { name: 'Drag to reorder' })).not.toBeInTheDocument()
@@ -1599,5 +1659,25 @@ describe('Google Gemini API format in ProviderSettings', () => {
         apiFormat: 'google_vertex',
       }))
     })
+  })
+
+  it('renders the Local agent runtimes Antigravity card when the server returns antigravity status', async () => {
+    vi.spyOn(providersApi, 'list').mockResolvedValue({
+      providers: [],
+      activeId: null,
+      antigravity: {
+        id: 'antigravity-acp',
+        kind: 'acp',
+        status: 'ready',
+        models: [{ id: 'gemini-3.8-pro', name: 'Gemini 3.8 Pro' }],
+        version: '1.5.17',
+      },
+    })
+    render(<ProviderSettings />)
+
+    const card = await screen.findByTestId('antigravity-provider-card')
+    expect(within(card).getByText('Antigravity')).toBeInTheDocument()
+    expect(within(card).getByText('1.5.17')).toBeInTheDocument()
+    expect(within(card).getByText('Ready')).toBeInTheDocument()
   })
 })

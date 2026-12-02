@@ -17,6 +17,7 @@ import { useDismissable } from '@/hooks/useDismissable'
 import { GlobalSearchModal } from '../search/GlobalSearchModal'
 import { FindInPageModal } from '../search/FindInPageModal'
 import { ProjectEditorModal, type ProjectEditorSubmission } from './ProjectEditorModal'
+import { ServerEnvironmentSwitcher } from './ServerEnvironmentSwitcher'
 import { SidebarSessionCard } from './SidebarSessionCard'
 import { SidebarTaskList } from './SidebarTaskList'
 import { SIDEBAR_PROJECT_SESSION_PREVIEW_LIMIT } from '../../lib/sessionListPagination'
@@ -69,15 +70,19 @@ import {
   type SidebarProjectSortBy,
 } from './sidebarProjectPreferenceStorage'
 import { useSessionListAutoRefresh } from '../../hooks/useSessionListAutoRefresh'
+import { useSidebarTransition } from '../../hooks/useSidebarTransition'
 import { runSessionMarkdownAction, type SessionMarkdownActionMode } from '@/lib/sessionMarkdown'
+import { copyTextToClipboard } from '@/lib/clipboard'
+import { SERVER_CONNECTION_UI_ENABLED } from '@/lib/serverModeState'
+import { useServerConnectionStore } from '../../stores/serverConnectionStore'
 
 const desktopHost = getDesktopHost()
 const isDesktopRuntime = desktopHost.isDesktop
 const isWindows = typeof navigator !== 'undefined' && /Win/.test(navigator.platform)
 const MOD_KEY = detectPlatform() === 'mac' ? '⌘' : 'Ctrl+'
-/** Soft editorial active highlight on the sidebar surface without heavy shadow clutter. */
+/** V6C raised glass active highlight on the frosted sidebar surface. */
 const SIDEBAR_ROW_RAISED =
-  'bg-[var(--color-sidebar-item-active)] text-[var(--color-text-primary)]'
+  'v6c-raised text-[var(--color-text-primary)]'
 const ICON_STROKE = 1.75
 const PROJECT_GROUP_VISIBLE_COUNT = SIDEBAR_PROJECT_SESSION_PREVIEW_LIMIT
 // Long enough to notice a mistaken archive and take it back.
@@ -155,6 +160,7 @@ export function Sidebar({
   const setSessionsArchived = useSessionStore((s) => s.setSessionsArchived)
   const addToast = useUIStore((s) => s.addToast)
   const sidebarOpen = useUIStore((s) => s.sidebarOpen)
+  const setSidebarOpen = useUIStore((s) => s.setSidebarOpen)
   const toggleSidebar = useUIStore((s) => s.toggleSidebar)
   const activeModal = useUIStore((s) => s.activeModal)
   const openModal = useUIStore((s) => s.openModal)
@@ -162,7 +168,9 @@ export function Sidebar({
   const activeTabId = useTabStore((s) => s.activeTabId)
   const tabs = useTabStore((s) => s.tabs)
   const activeSettingsTab = useUIStore((s) => s.activeSettingsTab)
+  const isRemoteMode = useServerConnectionStore((s) => s.activeMode === 'remote')
   const showPhoneConnection = getDesktopHost().isDesktop
+  const showServerEnvironmentSwitcher = SERVER_CONNECTION_UI_ENABLED && showPhoneConnection
   const phoneConnectionActive = showPhoneConnection && activeTabId === SETTINGS_TAB_ID && activeSettingsTab === 'h5Access'
   // Only which sessions are running or waiting, never the session map itself:
   // that changes on every streamed token of every session, and re-rendering the
@@ -205,8 +213,12 @@ export function Sidebar({
   const [projectEditor, setProjectEditor] = useState<ProjectEditorState | null>(null)
   const [projectEditorError, setProjectEditorError] = useState<string | null>(null)
   const [projectEditorLoading, setProjectEditorLoading] = useState(false)
+  const [highlightedProject, setHighlightedProject] = useState<{ key: string; nonce: number } | null>(null)
   const projectDisplayNameRevision = useProjectDisplayNameRevision()
   const suppressProjectClickRef = useRef<string | null>(null)
+  const pendingLocateProjectKeyRef = useRef<string | null>(null)
+  const highlightProjectNonceRef = useRef(0)
+  const highlightProjectTimerRef = useRef<number | null>(null)
   const sessionContextMenuRef = useRef<HTMLDivElement>(null)
   const projectContextMenuRef = useRef<HTMLDivElement>(null)
   const projectHeaderMenuRef = useRef<HTMLDivElement>(null)
@@ -258,9 +270,9 @@ export function Sidebar({
   }, [sidebarOpen])
 
   useEffect(() => {
-    if (!projectContextMenu) return
+    if (!projectContextMenu || isRemoteMode) return
     void ensureOpenTargets()
-  }, [ensureOpenTargets, projectContextMenu])
+  }, [ensureOpenTargets, isRemoteMode, projectContextMenu])
 
   const closeAllSidebarMenus = useCallback(() => {
     setContextMenu(null)
@@ -812,6 +824,16 @@ export function Sidebar({
     })
   }, [addToast, hiddenProjectKeys, persistSidebarProjectPreferences, pinnedProjectKeys, projectOrder, projectOrganization, projectSortBy, t])
 
+  const copyRemoteProjectPath = useCallback(async (project: ProjectGroup) => {
+    setProjectContextMenu(null)
+    if (!project.workDir) return
+    const ok = await copyTextToClipboard(project.workDir)
+    addToast({
+      type: ok ? 'success' : 'error',
+      message: ok ? t('serverConnection.remotePathCopied') : t('common.copyFailed'),
+    })
+  }, [addToast, t])
+
   const openProjectInFileManager = useCallback(async (project: ProjectGroup) => {
     setProjectContextMenu(null)
     try {
@@ -1021,6 +1043,104 @@ export function Sidebar({
     })
   }, [])
 
+  const handleLocateProject = useCallback((projectKey: string) => {
+    if (!useUIStore.getState().sidebarOpen) setSidebarOpen(true)
+    setArchiveView(null)
+
+    const nextOrganization = isTaskView ? lastGroupedOrganizationRef.current : projectOrganization
+    const nextOrder = isTaskView && nextOrganization === 'project' ? [] : projectOrder
+    const normalizedTarget = normalizePathForCompare(projectKey)
+    const nextHidden = new Set(
+      [...hiddenProjectKeys].filter(
+        (key) => normalizePathForCompare(key) !== normalizedTarget,
+      ),
+    )
+    const organizationChanged = nextOrganization !== projectOrganization
+    const hiddenChanged = nextHidden.size !== hiddenProjectKeys.size
+
+    if (organizationChanged) {
+      setProjectHeaderMenu(null)
+      setProjectHeaderSubmenu(null)
+      setProjectOrganizationState(nextOrganization)
+      if (nextOrder !== projectOrder) setProjectOrder(nextOrder)
+    }
+    if (hiddenChanged) {
+      setHiddenProjectKeys(nextHidden)
+    }
+    if (organizationChanged || hiddenChanged) {
+      persistSidebarProjectPreferences(buildSidebarProjectPreferences(
+        nextOrder,
+        pinnedProjectKeys,
+        nextHidden,
+        nextOrganization,
+        projectSortBy,
+      ))
+    }
+
+    if (collapsedProjectKeys.has(projectKey)) {
+      const nextCollapsed = new Set(collapsedProjectKeys)
+      nextCollapsed.delete(projectKey)
+      setCollapsedProjectKeys(nextCollapsed)
+      writeStoredProjectCollapsed(nextCollapsed)
+    }
+
+    pendingLocateProjectKeyRef.current = projectKey
+    const nextNonce = ++highlightProjectNonceRef.current
+    if (highlightProjectTimerRef.current !== null) {
+      window.clearTimeout(highlightProjectTimerRef.current)
+    }
+    setHighlightedProject({ key: projectKey, nonce: nextNonce })
+    highlightProjectTimerRef.current = window.setTimeout(() => {
+      setHighlightedProject((latest) => (latest?.nonce === nextNonce ? null : latest))
+      highlightProjectTimerRef.current = null
+    }, 1800)
+  }, [
+    collapsedProjectKeys,
+    hiddenProjectKeys,
+    isTaskView,
+    persistSidebarProjectPreferences,
+    pinnedProjectKeys,
+    projectOrder,
+    projectOrganization,
+    projectSortBy,
+    setSidebarOpen,
+  ])
+
+  useEffect(() => () => {
+    if (highlightProjectTimerRef.current !== null) {
+      window.clearTimeout(highlightProjectTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    const targetKey = pendingLocateProjectKeyRef.current
+    if (!targetKey || !sidebarOpen || isTaskView || archiveView) return
+    if (!visibleProjectGroups.some((project) => project.key === targetKey)) {
+      pendingLocateProjectKeyRef.current = null
+      return
+    }
+    const scrollArea = sessionScrollAreaRef.current
+    if (!scrollArea) return
+    const sections = scrollArea.querySelectorAll<HTMLElement>('[data-sidebar-project-key]')
+    let targetSection: HTMLElement | null = null
+    for (const section of sections) {
+      if (section.dataset.sidebarProjectKey === targetKey) {
+        targetSection = section
+        break
+      }
+    }
+    if (!targetSection) {
+      pendingLocateProjectKeyRef.current = null
+      return
+    }
+    pendingLocateProjectKeyRef.current = null
+    const headerButton = targetSection.querySelector<HTMLButtonElement>('[data-sidebar-project-header]')
+    // Scroll the header button rather than the whole section so tall expanded
+    // project groups do not push their title and highlight ring above the viewport.
+    ;(headerButton ?? targetSection).scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    headerButton?.focus({ preventScroll: true })
+  }, [archiveView, highlightedProject, isTaskView, sidebarOpen, visibleProjectGroups])
+
   const toggleProjectSessionExpansion = useCallback((projectKey: string) => {
     setExpandedProjectKeys((current) => {
       const next = new Set(current)
@@ -1074,95 +1194,169 @@ export function Sidebar({
   }, [filteredSessionIds, handleExitBatchMode, isBatchMode, selectSessions])
 
   const isMacDesktop = getDesktopHost().isDesktop && detectPlatform() === 'mac'
-  const navIconSize = expanded ? 15 : 16
-  const primaryNav = (
-    <div
-      data-testid="sidebar-primary-nav"
-      className={expanded ? 'flex flex-none flex-col gap-0.5 px-2 pb-1.5' : 'mt-0.5 flex flex-col items-center gap-1.5'}
-    >
-      <NavItem
-        active={activeTabId === SCHEDULED_TAB_ID}
-        collapsed={!expanded}
-        label={t('sidebar.scheduled')}
-        onClick={() => {
-          useTabStore.getState().openTab(SCHEDULED_TAB_ID, t('sidebar.scheduled'), 'scheduled')
-        }}
-        icon={<CalendarClock size={navIconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+  const sidebarTransition = useSidebarTransition(expanded)
+  const expandedLayerRef = useCallback((node: HTMLDivElement | null) => {
+    if (node) node.inert = sidebarTransition.expandedExiting
+  }, [sidebarTransition.expandedExiting])
+  const railLayerRef = useCallback((node: HTMLDivElement | null) => {
+    if (node) node.inert = sidebarTransition.railExiting
+  }, [sidebarTransition.railExiting])
+
+  const renderPrimaryNav = (collapsed: boolean, activeLayer: boolean, extraClassName = '') => {
+    const iconSize = collapsed ? 16 : 15
+    return (
+      <div
+        data-testid={activeLayer ? 'sidebar-primary-nav' : undefined}
+        className={`${collapsed ? 'mt-0.5 flex flex-col items-center gap-1.5' : 'flex flex-none flex-col gap-0.5 px-2 pb-1.5'}${extraClassName ? ` ${extraClassName}` : ''}`}
       >
-        {t('sidebar.scheduled')}
-      </NavItem>
-      {showPhoneConnection && (
         <NavItem
-          active={phoneConnectionActive}
-          collapsed={!expanded}
-          label={t('settings.tab.h5Access')}
+          active={activeTabId === SCHEDULED_TAB_ID}
+          collapsed={collapsed}
+          label={t('sidebar.scheduled')}
           onClick={() => {
-            useUIStore.getState().setPendingSettingsTab('h5Access')
-            useUIStore.getState().setActiveSettingsTab('h5Access')
-            useTabStore.getState().openTab(SETTINGS_TAB_ID, t('sidebar.settings'), 'settings')
+            useTabStore.getState().openTab(SCHEDULED_TAB_ID, t('sidebar.scheduled'), 'scheduled')
           }}
-          icon={<Smartphone size={navIconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+          icon={<CalendarClock size={iconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
         >
-          {t('settings.tab.h5Access')}
+          {t('sidebar.scheduled')}
         </NavItem>
-      )}
-      <NavItem
-        active={activeTabId === MARKET_TAB_ID || activeTabId === CONNECTORS_TAB_ID}
-        collapsed={!expanded}
-        label={t('sidebar.extensions')}
-        onClick={() => {
-          useTabStore.getState().openTab(MARKET_TAB_ID, t('sidebar.extensions'), 'market')
-        }}
-        icon={<Store size={navIconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+        {showPhoneConnection && (
+          <NavItem
+            active={phoneConnectionActive}
+            collapsed={collapsed}
+            label={t('settings.tab.h5Access')}
+            onClick={() => {
+              useUIStore.getState().setPendingSettingsTab('h5Access')
+              useUIStore.getState().setActiveSettingsTab('h5Access')
+              useTabStore.getState().openTab(SETTINGS_TAB_ID, t('sidebar.settings'), 'settings')
+            }}
+            icon={<Smartphone size={iconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+          >
+            {t('settings.tab.h5Access')}
+          </NavItem>
+        )}
+        <NavItem
+          active={activeTabId === MARKET_TAB_ID || activeTabId === CONNECTORS_TAB_ID}
+          collapsed={collapsed}
+          label={t('sidebar.extensions')}
+          onClick={() => {
+            useTabStore.getState().openTab(MARKET_TAB_ID, t('sidebar.extensions'), 'market')
+          }}
+          icon={<Store size={iconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+        >
+          {t('sidebar.extensions')}
+        </NavItem>
+      </div>
+    )
+  }
+
+  const renderSettingsDock = (collapsed: boolean, activeLayer: boolean, extraClassName = '') => {
+    const iconSize = collapsed ? 16 : 15
+    return (
+      <div
+        data-testid={activeLayer ? 'sidebar-settings-dock' : undefined}
+        className={`sidebar-settings-dock absolute bottom-0 left-0 right-0 flex items-center border-t border-[var(--color-border)] p-2 ${
+          collapsed ? 'justify-center' : 'gap-1'
+        }${extraClassName ? ` ${extraClassName}` : ''}`}
       >
-        {t('sidebar.extensions')}
-      </NavItem>
-    </div>
-  )
+        <div className={collapsed ? 'flex' : 'flex min-w-0 flex-1'}>
+          <NavItem
+            active={activeTabId === SETTINGS_TAB_ID && !phoneConnectionActive}
+            collapsed={collapsed}
+            label={t('sidebar.settings')}
+            tooltip={appVersion ? `${t('sidebar.settings')} · v${appVersion}` : t('sidebar.settings')}
+            tooltipPlacement="top-start"
+            icon={<Settings size={iconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+            onClick={() => {
+              if (showPhoneConnection && activeSettingsTab === 'h5Access') {
+                useUIStore.getState().setPendingSettingsTab(null)
+                useUIStore.getState().setActiveSettingsTab('general')
+              }
+              useTabStore.getState().openTab(SETTINGS_TAB_ID, t('sidebar.settings'), 'settings')
+            }}
+          >
+            {t('sidebar.settings')}
+          </NavItem>
+        </div>
+        {!collapsed && appVersion ? (
+          <Tooltip placement="top-end" appearance="surface" content={`cc-haha v${appVersion}`}>
+            <span
+              data-testid={activeLayer ? 'sidebar-app-version' : undefined}
+              className="shrink-0 cursor-default px-2 font-mono text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+            >
+              v{appVersion}
+            </span>
+          </Tooltip>
+        ) : null}
+      </div>
+    )
+  }
+
+  const expandedLayerActive = !sidebarTransition.expandedExiting
+  const railLayerActive = !sidebarTransition.railExiting
 
   return (
     <aside
-      className="sidebar-panel relative h-full flex flex-col bg-[var(--color-surface-sidebar)] select-none"
+      className="sidebar-panel relative h-full select-none"
       data-state={expanded ? 'open' : 'closed'}
+      data-transition-phase={sidebarTransition.phase}
       aria-label={t('sidebar.regionLabel')}
     >
-      <div
-        data-testid="sidebar-title-region"
-        data-desktop-drag-region
-        className={
-          expanded
-            ? `flex h-[52px] shrink-0 items-center pr-2 ${isMacDesktop ? 'pl-[76px]' : 'pl-2.5'}`
-            : `px-2 pb-2 ${isMacDesktop ? 'pt-[52px]' : 'pt-3'}`
-        }
-      >
-        <div className={`flex w-full ${expanded ? 'items-center justify-end gap-2' : 'flex-col items-center gap-2'}`}>
-          <div className={`flex items-center ${expanded ? 'gap-0.5' : 'flex-col gap-2'}`}>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              data-testid={expanded ? 'sidebar-collapse-button' : 'sidebar-expand-button'}
-              className={`sidebar-toggle-button ${expanded ? 'sidebar-toggle-button--open h-7 w-7' : 'sidebar-toggle-button--collapsed h-8 w-8'} flex items-center justify-center rounded-[var(--radius-sm)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface-sidebar)]`}
-              aria-label={expanded ? t('sidebar.collapse') : t('sidebar.expand')}
-              title={expanded ? t('sidebar.collapse') : t('sidebar.expand')}
-            >
-              <SidebarToggleIcon collapsed={!expanded} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {expanded ? (
-        <>
+      {sidebarTransition.renderExpanded && (
+        <div
+          ref={expandedLayerRef}
+          data-sidebar-layer="expanded"
+          data-sidebar-layer-state={
+            sidebarTransition.expandedExiting
+              ? 'exiting'
+              : sidebarTransition.expandedEntering
+                ? 'entering'
+                : 'settled'
+          }
+          aria-hidden={sidebarTransition.expandedExiting || undefined}
+          className={`sidebar-layer sidebar-layer--expanded ${
+            sidebarTransition.expandedExiting
+              ? 'sidebar-layer--expanded-exiting pointer-events-none'
+              : sidebarTransition.expandedEntering
+                ? 'sidebar-layer--expanded-entering'
+                : ''
+          }`}
+        >
           <div
-            data-testid="sidebar-search-controls-section"
-            className="sidebar-section sidebar-section--visible relative z-20 flex-none px-2 pb-1.5 pt-1"
+            data-testid={expandedLayerActive ? 'sidebar-title-region' : undefined}
+            data-desktop-drag-region={expandedLayerActive ? true : undefined}
+            style={isMacDesktop ? { paddingLeft: 'calc(88px / var(--app-zoom, 1))' } : undefined}
+            className={`sidebar-band sidebar-band--header flex h-[52px] shrink-0 items-center pr-2 ${isMacDesktop ? '' : 'pl-2.5'}`}
+          >
+            {/* The brand block (wordmark, rail mark, GitHub link) stays removed;
+                the header holds only the collapse toggle. */}
+            <div className="flex w-full items-center justify-end gap-2">
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  data-testid={expandedLayerActive ? 'sidebar-collapse-button' : undefined}
+                  className="sidebar-toggle-button sidebar-toggle-button--open flex h-7 w-7 items-center justify-center rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface-sidebar)]"
+                  aria-label={t('sidebar.collapse')}
+                  title={t('sidebar.collapse')}
+                  tabIndex={expandedLayerActive ? undefined : -1}
+                >
+                  <SidebarToggleIcon collapsed={false} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div
+            data-testid={expandedLayerActive ? 'sidebar-search-controls-section' : undefined}
+            className="sidebar-band sidebar-band--search sidebar-section sidebar-section--visible relative z-[var(--z-sticky)] flex-none px-2 pb-1.5 pt-1"
             style={{ overflow: 'visible' }}
           >
             <div className="flex h-8 items-center gap-1">
               <button
                 type="button"
                 onClick={() => openModal('globalSearch')}
-                className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-sidebar-search-border)] bg-[var(--color-sidebar-search-bg)] pl-2 pr-1.5 text-left text-[12px] text-[var(--color-text-tertiary)] shadow-[var(--bevel-surface-rest)] transition-colors hover:border-[var(--color-outline)] hover:text-[var(--color-text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--color-surface-sidebar)]"
+                className="v6c-field flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[var(--radius-card-inner)] pl-2.5 pr-1.5 text-left text-[12px] text-[var(--color-text-tertiary)] transition-[background-color,color,box-shadow] duration-150 hover:text-[var(--color-text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--color-surface-sidebar)]"
                 aria-label={t('search.global.trigger')}
                 title={t('search.global.trigger')}
               >
@@ -1179,7 +1373,7 @@ export function Sidebar({
                 pressed={isTaskView}
                 bordered={isTaskView}
                 surface="sidebar"
-                data-testid="sidebar-task-view-toggle"
+                data-testid={expandedLayerActive ? 'sidebar-task-view-toggle' : undefined}
               />
               <Tooltip
                 placement="bottom-end"
@@ -1200,20 +1394,26 @@ export function Sidebar({
                   tone="default"
                   filled
                   surface="sidebar"
-                  data-testid="sidebar-new-session-button"
+                  data-testid={expandedLayerActive ? 'sidebar-new-session-button' : undefined}
                 />
               </Tooltip>
             </div>
           </div>
 
-          {primaryNav}
+          {showServerEnvironmentSwitcher && (
+            <div className="sidebar-band sidebar-band--nav flex-none">
+              <ServerEnvironmentSwitcher expanded activeLayer={expandedLayerActive} />
+            </div>
+          )}
+
+          {renderPrimaryNav(false, expandedLayerActive, 'sidebar-band sidebar-band--nav')}
 
           <div
-            data-testid="sidebar-session-list-section"
-            className="sidebar-section sidebar-section--visible flex flex-1 min-h-0 flex-col"
+            data-testid={expandedLayerActive ? 'sidebar-session-list-section' : undefined}
+            className="sidebar-band sidebar-band--list sidebar-section sidebar-section--visible flex flex-1 min-h-0 flex-col"
           >
             {isBatchMode && (
-              <div className="mx-2 mb-1 mt-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface-container-lowest)] p-2">
+              <div className="v6c-glass-card mx-2 mb-1 mt-1.5 rounded-[var(--radius-lg)] border border-[var(--color-border)] p-2">
                 <div className="flex items-center gap-1 pl-1">
                   <span className="min-w-0 flex-1 text-[12px] font-medium tabular-nums text-[var(--color-text-primary)]">
                     {t('sidebar.batchSelectedCount', { count: selectedCount })}
@@ -1348,10 +1548,12 @@ export function Sidebar({
                 const isProjectPinned = pinnedProjectKeys.has(project.key)
                 const dropBefore = projectDropTarget?.key === project.key && projectDropTarget.position === 'before'
                 const dropAfter = projectDropTarget?.key === project.key && projectDropTarget.position === 'after'
+                const isHighlightedProject = highlightedProject?.key === project.key
                 return (
                   <section
                     key={project.key}
                     data-testid={`sidebar-project-group-${domSafeProjectKey(project.key)}`}
+                    data-sidebar-project-key={project.key}
                     onDragOver={(event) => handleProjectDragOver(event, project.key)}
                     onDrop={(event) => handleProjectDrop(event, project.key)}
                     onDragLeave={(event) => {
@@ -1362,17 +1564,22 @@ export function Sidebar({
                     className={`group/project relative mb-2 transition-opacity ${isProjectDragging ? 'opacity-50' : ''}`}
                   >
                     {dropBefore && (
-                      <div className="pointer-events-none absolute -top-1 left-1 right-1 z-10 h-0.5 rounded-full bg-[var(--color-brand)]" />
+                      <div className="pointer-events-none absolute -top-1 left-1 right-1 z-[var(--z-raised)] h-0.5 rounded-full bg-[var(--color-brand)]" />
                     )}
                     <div className="flex items-center gap-0.5">
                       <button
                         type="button"
+                        data-sidebar-project-header
                         draggable={!isBatchMode}
                         onDragStart={(event) => handleProjectDragStart(event, project.key)}
                         onDragEnd={clearProjectDragState}
                         onClick={() => toggleProjectCollapsed(project.key)}
                         data-state={projectCollapsed ? 'closed' : 'open'}
-                        className="flex h-7 min-w-0 flex-1 cursor-grab items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left transition-colors active:cursor-grabbing hover:bg-[var(--color-sidebar-item-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)]"
+                        className={`flex h-7 min-w-0 flex-1 cursor-grab items-center gap-2 rounded-[var(--radius-control)] text-left transition-colors active:cursor-grabbing hover:bg-[var(--color-sidebar-item-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] ${
+                          isHighlightedProject
+                            ? 'v6c-raised v6c-active-bar pl-3 pr-2 text-[var(--color-text-primary)]'
+                            : 'px-2'
+                        }`}
                         aria-expanded={!projectCollapsed}
                         aria-label={t(projectCollapsed ? 'sidebar.expandProject' : 'sidebar.collapseProject', { project: project.title })}
                         title={project.subtitle || project.title}
@@ -1388,11 +1595,17 @@ export function Sidebar({
                             <FolderOpen size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />
                           )}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--color-text-secondary)]">
+                        <span
+                          className={`min-w-0 flex-1 truncate text-[12px] font-semibold ${
+                            isHighlightedProject
+                              ? 'text-[var(--color-text-primary)]'
+                              : 'text-[var(--color-text-secondary)]'
+                          }`}
+                        >
                           {project.title}
                         </span>
                         {isProjectPinned && (
-                          <Pin size={12} strokeWidth={2} className="flex-shrink-0 text-[var(--color-text-tertiary)]" aria-hidden="true" />
+                          <Pin size={12} strokeWidth={ICON_STROKE} className="flex-shrink-0 text-[var(--color-text-tertiary)]" aria-hidden="true" />
                         )}
                         {!isBatchMode && !archiveOnly && (
                           <span
@@ -1483,7 +1696,7 @@ export function Sidebar({
                                     if (e.key === 'Enter') handleFinishRename()
                                     if (e.key === 'Escape') cancelRename()
                                   }}
-                                  className="h-[30px] w-full rounded-[var(--radius-sm)] border border-[var(--color-border-focus)] bg-[var(--color-surface)] pl-[31px] pr-2 text-[13px] text-[var(--color-text-primary)] outline-none"
+                                  className="v6c-field h-[30px] w-full rounded-[var(--radius-control)] border border-[var(--color-border-focus)] pl-[31px] pr-2 text-[13px] text-[var(--color-text-primary)] outline-none"
                                 />
                               ) : (
                                 <SidebarSessionCard
@@ -1515,7 +1728,7 @@ export function Sidebar({
                             <button
                               type="button"
                               onClick={() => toggleProjectSessionExpansion(project.key)}
-                              className="inline-flex h-7 items-center justify-start rounded-[var(--radius-sm)] pl-8 pr-2 text-[12px] text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)]"
+                              className="inline-flex h-7 items-center justify-start rounded-[var(--radius-control)] pl-8 pr-2 text-[12px] text-[var(--color-text-tertiary)] transition-colors hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)]"
                               aria-expanded={sessionsExpanded}
                             >
                               {sessionsExpanded
@@ -1527,97 +1740,111 @@ export function Sidebar({
                       </div>
                     )}
                     {dropAfter && (
-                      <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-10 h-0.5 rounded-full bg-[var(--color-brand)]" />
+                      <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-[var(--z-raised)] h-0.5 rounded-full bg-[var(--color-brand)]" />
                     )}
                   </section>
                 )
               })}
             </ScrollArea>
           </div>
-        </>
-      ) : (
-        <div className="flex flex-1 flex-col items-center gap-1.5 px-2 pt-1">
-          <Tooltip
-            placement="bottom-start"
-            appearance="surface"
-            content={(
-              <span className="flex items-center gap-2 whitespace-nowrap font-medium">
-                {t('sidebar.newSession')}
-                <Kbd size="xs">{MOD_KEY}N</Kbd>
-              </span>
-            )}
-          >
-            <IconButton
-              icon={<Plus size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              label={t('sidebar.newSession')}
-              showTooltip={false}
-              onClick={createSessionInCurrentProject}
-              size="lg"
-              tone="default"
-              filled
-              surface="sidebar"
-            />
-          </Tooltip>
-          {primaryNav}
-          {/* Kept clamped and removed from AT/tab order while collapsed. */}
-          <span className="sidebar-copy sidebar-copy--hidden inline-flex" aria-hidden="true">
-            <IconButton
-              icon={<Bell size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              label={t('sidebar.taskView')}
-              onClick={toggleTaskView}
-              size="sm"
-              tone="muted"
-              pressed={isTaskView}
-              surface="sidebar"
-              tabIndex={-1}
-              data-testid="sidebar-task-view-toggle"
-            />
-          </span>
+
+          {renderSettingsDock(false, expandedLayerActive, 'sidebar-band sidebar-band--dock')}
         </div>
       )}
 
-      <div
-        data-testid="sidebar-settings-dock"
-        className={`sidebar-settings-dock absolute bottom-0 left-0 right-0 flex items-center border-t border-[var(--color-border)] p-2 ${
-          expanded ? 'gap-1' : 'justify-center'
-        }`}
-      >
-        <div className={expanded ? 'flex min-w-0 flex-1' : 'flex'}>
-          <NavItem
-            active={activeTabId === SETTINGS_TAB_ID && !phoneConnectionActive}
-            collapsed={!expanded}
-            label={t('sidebar.settings')}
-            tooltip={appVersion ? `${t('sidebar.settings')} · v${appVersion}` : t('sidebar.settings')}
-            tooltipPlacement="top-start"
-            icon={<Settings size={navIconSize} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-            onClick={() => {
-              if (showPhoneConnection && activeSettingsTab === 'h5Access') {
-                useUIStore.getState().setPendingSettingsTab(null)
-                useUIStore.getState().setActiveSettingsTab('general')
-              }
-              useTabStore.getState().openTab(SETTINGS_TAB_ID, t('sidebar.settings'), 'settings')
-            }}
+      {sidebarTransition.renderRail && (
+        <div
+          ref={railLayerRef}
+          data-sidebar-layer="rail"
+          data-sidebar-layer-state={
+            sidebarTransition.railExiting
+              ? 'exiting'
+              : sidebarTransition.railEntering
+                ? 'entering'
+                : 'settled'
+          }
+          aria-hidden={sidebarTransition.railExiting || undefined}
+          className={`sidebar-layer sidebar-layer--rail ${
+            sidebarTransition.railExiting
+              ? 'sidebar-layer--rail-exiting pointer-events-none'
+              : sidebarTransition.railEntering
+                ? 'sidebar-layer--rail-entering'
+                : ''
+          }`}
+        >
+          <div
+            data-testid={railLayerActive ? 'sidebar-title-region' : undefined}
+            data-desktop-drag-region={railLayerActive ? true : undefined}
+            className={`px-2 pb-2 ${isMacDesktop ? 'pt-[52px]' : 'pt-3'}`}
           >
-            {t('sidebar.settings')}
-          </NavItem>
-        </div>
-        {expanded && appVersion ? (
-          <Tooltip placement="top-end" appearance="surface" content={`cc-haha v${appVersion}`}>
-            <span
-              data-testid="sidebar-app-version"
-              className="shrink-0 cursor-default px-2 font-mono text-[11px] tabular-nums text-[var(--color-text-tertiary)]"
+            <div className="flex w-full flex-col items-center gap-2">
+              <div className="flex shrink-0 flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleSidebar}
+                  data-testid={railLayerActive ? 'sidebar-expand-button' : undefined}
+                  className="sidebar-toggle-button sidebar-toggle-button--collapsed flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-surface-sidebar)]"
+                  aria-label={t('sidebar.expand')}
+                  title={t('sidebar.expand')}
+                  tabIndex={railLayerActive ? undefined : -1}
+                >
+                  <SidebarToggleIcon collapsed />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-1 flex-col items-center gap-1.5 px-2 pt-1">
+            <Tooltip
+              placement="bottom-start"
+              appearance="surface"
+              content={(
+                <span className="flex items-center gap-2 whitespace-nowrap font-medium">
+                  {t('sidebar.newSession')}
+                  <Kbd size="xs">{MOD_KEY}N</Kbd>
+                </span>
+              )}
             >
-              v{appVersion}
+              <IconButton
+                icon={<Plus size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                label={t('sidebar.newSession')}
+                showTooltip={false}
+                onClick={createSessionInCurrentProject}
+                size="lg"
+                tone="default"
+                filled
+                surface="sidebar"
+              />
+            </Tooltip>
+            {showServerEnvironmentSwitcher && (
+              <ServerEnvironmentSwitcher expanded={false} activeLayer={railLayerActive} />
+            )}
+            {renderPrimaryNav(true, railLayerActive)}
+            {/* Kept clamped and removed from AT/tab order while collapsed. */}
+            <span className="sidebar-copy sidebar-copy--hidden inline-flex" aria-hidden="true">
+              <IconButton
+                icon={<Bell size={15} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                label={t('sidebar.taskView')}
+                onClick={toggleTaskView}
+                size="sm"
+                tone="muted"
+                pressed={isTaskView}
+                surface="sidebar"
+                tabIndex={-1}
+                data-testid={railLayerActive ? 'sidebar-task-view-toggle' : undefined}
+              />
             </span>
-          </Tooltip>
-        ) : null}
-      </div>
+          </div>
+
+          {renderSettingsDock(true, railLayerActive)}
+        </div>
+      )}
 
       {contextMenu && createPortal(
         <div
           ref={sessionContextMenuRef}
           role="menu"
-          className="dropdown-glass popover-motion fixed z-[var(--z-dropdown)] min-w-[180px] overflow-y-auto rounded-[var(--radius-lg)] p-1 [-webkit-app-region:no-drag]"
+          className="dropdown-glass popover-motion fixed z-[var(--z-dropdown)] min-w-[180px] overflow-y-auto rounded-[var(--radius-xl)] p-[5px] [-webkit-app-region:no-drag]"
           style={sessionContextMenuPosition.style}
         >
           <SidebarMenuItem
@@ -1666,11 +1893,11 @@ export function Sidebar({
         if (!project) return null
         const pinned = pinnedProjectKeys.has(project.key)
         const hidden = hiddenProjectKeys.has(project.key)
-        return (
+        return createPortal(
           <div
             ref={projectContextMenuRef}
             role="menu"
-            className="dropdown-glass popover-motion fixed z-[var(--z-dropdown)] min-w-[230px] overflow-hidden rounded-[var(--radius-lg)] p-1 [-webkit-app-region:no-drag]"
+            className="dropdown-glass popover-motion fixed z-[var(--z-dropdown)] min-w-[230px] overflow-hidden rounded-[var(--radius-xl)] p-[5px] [-webkit-app-region:no-drag]"
             style={positionProjectMenu(projectContextMenu.x, projectContextMenu.y)}
             onClick={(event) => event.stopPropagation()}
           >
@@ -1694,12 +1921,21 @@ export function Sidebar({
             >
               {t(pinned ? 'sidebar.unpinProject' : 'sidebar.pinProject')}
             </SidebarMenuItem>
-            <SidebarMenuItem
-              icon={<FolderOpen size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
-              onClick={() => void openProjectInFileManager(project)}
-            >
-              {t(openInFileManagerKey(fileManagerPlatform))}
-            </SidebarMenuItem>
+            {isRemoteMode ? (
+              <SidebarMenuItem
+                icon={<Copy size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                onClick={() => void copyRemoteProjectPath(project)}
+              >
+                {t('serverConnection.copyRemotePath')}
+              </SidebarMenuItem>
+            ) : (
+              <SidebarMenuItem
+                icon={<FolderOpen size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                onClick={() => void openProjectInFileManager(project)}
+              >
+                {t(openInFileManagerKey(fileManagerPlatform))}
+              </SidebarMenuItem>
+            )}
             <SidebarMenuItem
               icon={hidden ? <RotateCcw size={16} strokeWidth={ICON_STROKE} aria-hidden="true" /> : <X size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
               onClick={() => toggleHiddenProject(project)}
@@ -1707,11 +1943,12 @@ export function Sidebar({
             >
               {t(hidden ? 'sidebar.restoreProjectToSidebar' : 'sidebar.hideProjectFromSidebar')}
             </SidebarMenuItem>
-          </div>
+          </div>,
+          document.body,
         )
       })()}
 
-      {projectHeaderMenu && (
+      {projectHeaderMenu && createPortal(
         <ProjectHeaderMenu
           ref={projectHeaderMenuRef}
           type={projectHeaderMenu.type}
@@ -1728,10 +1965,11 @@ export function Sidebar({
           onOpenArchives={() => openArchiveView()}
           hiddenProjectCount={hiddenProjectKeys.size}
           t={t}
-        />
+        />,
+        document.body,
       )}
 
-      {projectHeaderSubmenu && (
+      {projectHeaderSubmenu && createPortal(
         <ProjectHeaderMenu
           ref={projectHeaderSubmenuRef}
           type={projectHeaderSubmenu.type}
@@ -1748,7 +1986,8 @@ export function Sidebar({
           onOpenArchives={() => openArchiveView()}
           hiddenProjectCount={hiddenProjectKeys.size}
           t={t}
-        />
+        />,
+        document.body,
       )}
 
       {projectEditor?.mode === 'create' && (
@@ -1839,7 +2078,11 @@ export function Sidebar({
         loading={isBatchDeleting}
       />
 
-      <GlobalSearchModal open={activeModal === 'globalSearch'} onClose={closeModal} />
+      <GlobalSearchModal
+        open={activeModal === 'globalSearch'}
+        onClose={closeModal}
+        onSelectProject={handleLocateProject}
+      />
       <FindInPageModal open={activeModal === 'findInPage'} onClose={closeModal} />
     </aside>
   )
@@ -1991,7 +2234,7 @@ const ProjectHeaderMenu = forwardRef<HTMLDivElement, {
 }, ref) {
   const width = type === 'sort' ? 230 : type === 'create' ? 250 : 270
   const style: React.CSSProperties = { left: x, top: y, width }
-  const className = 'dropdown-glass popover-motion fixed z-[var(--z-dropdown)] overflow-hidden rounded-[var(--radius-lg)] p-1 [-webkit-app-region:no-drag]'
+  const className = 'dropdown-glass popover-motion fixed z-[var(--z-dropdown)] overflow-hidden rounded-[var(--radius-xl)] p-[5px] [-webkit-app-region:no-drag]'
 
   if (type === 'create') {
     return (
@@ -2089,13 +2332,13 @@ function HeaderMenuItem({
       role="menuitem"
       onClick={onClick}
       onMouseEnter={onMouseEnter}
-      className={`flex h-8 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 text-left text-[13px] text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)] focus-visible:outline-none focus-visible:bg-[var(--color-surface-hover)] ${checked ? 'bg-[var(--color-surface-hover)]' : ''}`}
+      className={`flex h-8 w-full items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 text-left text-[13px] text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-surface-hover)] focus-visible:outline-none focus-visible:bg-[var(--color-surface-hover)] ${checked ? 'v6c-row-highlight font-medium' : ''}`}
     >
       <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[var(--color-text-tertiary)]">
         {icon}
       </span>
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      {checked && <Check size={14} strokeWidth={2} className="shrink-0 text-[var(--color-brand)]" aria-hidden="true" />}
+      {checked && <Check size={14} strokeWidth={ICON_STROKE} className="shrink-0 text-[var(--color-brand)]" aria-hidden="true" />}
       {trailing && !checked && (
         <ChevronRight size={14} strokeWidth={ICON_STROKE} className="shrink-0 text-[var(--color-text-tertiary)]" aria-hidden="true" />
       )}
@@ -2303,16 +2546,16 @@ function NavItem({
       className={`
         group/nav flex items-center text-[13px] transition-[background-color,color,box-shadow] duration-150
         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--color-surface-sidebar)]
-        ${collapsed ? 'h-9 w-9 justify-center rounded-[var(--radius-md)] px-0 py-0' : 'h-[30px] w-full min-w-0 gap-2.5 rounded-[var(--radius-sm)] px-2'}
+        ${collapsed ? 'h-9 w-9 justify-center rounded-[var(--radius-control)] px-0 py-0' : 'h-[30px] w-full min-w-0 gap-2.5 rounded-[var(--radius-control)] pl-3 pr-2'}
         ${active
-          ? `${SIDEBAR_ROW_RAISED} font-medium`
+          ? `${SIDEBAR_ROW_RAISED}${collapsed ? '' : ' v6c-active-bar'} font-medium`
           : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-primary)]'
         }
       `}
     >
-      {/* Selected nav gets the brand on its glyph — the one place the
-          sidebar uses terracotta as a selection mark. */}
-      <span className={`flex h-4 w-4 flex-shrink-0 items-center justify-center ${active ? 'text-[var(--color-brand)]' : 'text-[var(--color-text-tertiary)] group-hover/nav:text-[var(--color-text-secondary)]'}`}>
+      {/* Selected expanded nav carries the 3px terracotta leading bar via
+          `.v6c-active-bar`; on the collapsed icon rail the glyph carries it. */}
+      <span className={`flex h-4 w-4 flex-shrink-0 items-center justify-center ${active ? (collapsed ? 'text-[var(--color-brand)]' : 'text-[var(--color-text-primary)]') : 'text-[var(--color-text-tertiary)] group-hover/nav:text-[var(--color-text-secondary)]'}`}>
         {icon}
       </span>
       <span className={`sidebar-copy min-w-0 flex-1 text-left ${collapsed ? 'sidebar-copy--hidden' : 'sidebar-copy--visible'}`}>

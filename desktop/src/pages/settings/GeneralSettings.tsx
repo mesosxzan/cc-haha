@@ -1,5 +1,5 @@
 import { forwardRef, useState, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
-import { AppWindow, Brain, ChevronDown, FolderInput, RotateCw } from 'lucide-react'
+import { AppWindow, Brain, ChevronDown, FolderInput, Palette, RotateCw } from 'lucide-react'
 import {
   useSettingsStore,
   UI_ZOOM_DEFAULT,
@@ -37,6 +37,8 @@ import type { ThemeMode, NetworkProxyMode, WebSearchMode, AppMode, ChatSendBehav
 import type { Locale } from '../../i18n'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useUIStore } from '../../stores/uiStore'
+import { useCustomThemeStore } from '../../stores/customThemeStore'
+import { CustomThemeGallery } from '../../features/themeDiy/CustomThemeGallery'
 import { useOpenTargetStore } from '../../stores/openTargetStore'
 import { isDesktopRuntime } from '../../lib/desktopRuntime'
 import { getDesktopHost } from '../../lib/desktopHost'
@@ -50,8 +52,10 @@ import { DataMigrationSettings } from './DataMigrationSettings'
 import { TabBehaviorSettings } from './TabBehaviorSettings'
 import { LeanModeSettings } from './LeanModeSettings'
 import { CyberRiskInstructionSettings } from './CyberRiskInstructionSettings'
+import { LaunchAtLoginSettings } from './LaunchAtLoginSettings'
 import { PreventSleepSettings } from './PreventSleepSettings'
 import { IdlePowerSettings } from './IdlePowerSettings'
+import { UsageWidgetSettings } from './UsageWidgetSettings'
 import { SettingsHelpTopic } from './SettingsHelpTopic'
 
 /**
@@ -154,6 +158,17 @@ export function GeneralSettings() {
   const lightTheme = useUIStore((s) => s.lightTheme)
   const darkTheme = useUIStore((s) => s.darkTheme)
   const setFollowSystemTheme = useUIStore((s) => s.setFollowSystemTheme)
+  const customThemeState = useCustomThemeStore((s) => s.state)
+  const openThemeDiyStudio = useCustomThemeStore((s) => s.openStudio)
+  const selectCustomTheme = useCustomThemeStore((s) => s.selectCustomTheme)
+  const selectBuiltinTheme = useCustomThemeStore((s) => s.selectBuiltinTheme)
+  const loadCustomThemes = useCustomThemeStore((s) => s.loadThemes)
+  const customThemesLoaded = useCustomThemeStore((s) => s.loaded)
+  useEffect(() => {
+    if (!customThemesLoaded) {
+      void loadCustomThemes()
+    }
+  }, [customThemesLoaded, loadCustomThemes])
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const sessions = useSessionStore((s) => s.sessions)
   const t = useTranslation()
@@ -893,7 +908,7 @@ export function GeneralSettings() {
                 setUiZoomDraft(UI_ZOOM_DEFAULT)
                 setUiZoom(UI_ZOOM_DEFAULT)
               }}
-              icon={<RotateCw size={12} strokeWidth={2} aria-hidden="true" />}
+              icon={<RotateCw size={12} strokeWidth={1.75} aria-hidden="true" />}
             >
               100%
             </Button>
@@ -923,7 +938,21 @@ export function GeneralSettings() {
 
       {/* Theme palettes, drawn as cards; following the system
           splits them into the ground each OS mode returns to. */}
-      <SettingsSection title={t('settings.general.appearanceTitle')} description={t('settings.general.appearanceDescription')}>
+      <SettingsSection
+        title={t('settings.general.appearanceTitle')}
+        description={t('settings.general.appearanceDescription')}
+        action={
+          <Button
+            size="sm"
+            variant="tonal-outline"
+            data-testid="open-theme-diy-button"
+            icon={<Palette className="h-3.5 w-3.5" strokeWidth={1.75} />}
+            onClick={() => void openThemeDiyStudio()}
+          >
+            {t('themeDiy.entryButton')}
+          </Button>
+        }
+      >
         <SettingsGroup>
           <SettingsBlock className="px-4 py-4">
             {followSystemTheme ? (
@@ -938,11 +967,19 @@ export function GeneralSettings() {
                         key={value}
                         theme={value}
                         label={label}
-                        selected={lightTheme === value}
-                        onSelect={() => void setTheme(value)}
+                        selected={lightTheme === value && !customThemeState.lightCustomThemeId}
+                        onSelect={() => {
+                          void selectBuiltinTheme(value)
+                          void setTheme(value)
+                        }}
                       />
                     ))}
                   </div>
+                  <CustomThemeGallery
+                    groundFilter="light"
+                    selectedThemeId={customThemeState.lightCustomThemeId}
+                    onSelect={(themeId) => void selectCustomTheme(themeId, 'light')}
+                  />
                 </div>
                 <div>
                   <p className="mb-2 text-xs text-[var(--color-text-tertiary)]">
@@ -954,24 +991,41 @@ export function GeneralSettings() {
                         key={value}
                         theme={value}
                         label={label}
-                        selected={darkTheme === value}
-                        onSelect={() => void setTheme(value)}
+                        selected={darkTheme === value && !customThemeState.darkCustomThemeId}
+                        onSelect={() => {
+                          void selectBuiltinTheme(value)
+                          void setTheme(value)
+                        }}
                       />
                     ))}
                   </div>
+                  <CustomThemeGallery
+                    groundFilter="dark"
+                    selectedThemeId={customThemeState.darkCustomThemeId}
+                    onSelect={(themeId) => void selectCustomTheme(themeId, 'dark')}
+                  />
                 </div>
               </div>
             ) : (
-              <div className={`grid grid-cols-2 gap-3.5 ${THEME_GRID_WIDTH}`}>
-                {THEMES.map(({ value, label }) => (
-                  <ThemeCard
-                    key={value}
-                    theme={value}
-                    label={label}
-                    selected={theme === value}
-                    onSelect={() => void setTheme(value)}
-                  />
-                ))}
+              <div>
+                <div className={`grid grid-cols-2 gap-3.5 ${THEME_GRID_WIDTH}`}>
+                  {THEMES.map(({ value, label }) => (
+                    <ThemeCard
+                      key={value}
+                      theme={value}
+                      label={label}
+                      selected={theme === value && !customThemeState.activeCustomThemeId}
+                      onSelect={() => {
+                        void selectBuiltinTheme(value)
+                        void setTheme(value)
+                      }}
+                    />
+                  ))}
+                </div>
+                <CustomThemeGallery
+                  selectedThemeId={customThemeState.activeCustomThemeId}
+                  onSelect={(themeId) => void selectCustomTheme(themeId, 'active')}
+                />
               </div>
             )}
           </SettingsBlock>
@@ -979,7 +1033,10 @@ export function GeneralSettings() {
             title={t('settings.general.appearance.followSystem')}
             description={t('settings.general.appearance.followSystemHint')}
             checked={followSystemTheme}
-            onChange={setFollowSystemTheme}
+            onChange={(checked) => {
+              setFollowSystemTheme(checked)
+              useCustomThemeStore.getState().syncAppliedOverlay()
+            }}
           />
         </SettingsGroup>
       </SettingsSection>
@@ -1115,9 +1172,9 @@ export function GeneralSettings() {
             footer={(
               <div className="space-y-1.5 text-xs leading-[1.5] text-[var(--color-text-tertiary)]">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge size="sm">{outputStyleScopeLabel}</Badge>
+                  <Badge size="sm" pill={false}>{outputStyleScopeLabel}</Badge>
                   {selectedOutputStyle && (
-                    <Badge size="sm">{getOutputStyleSourceLabel(selectedOutputStyle.source, t)}</Badge>
+                    <Badge size="sm" pill={false}>{getOutputStyleSourceLabel(selectedOutputStyle.source, t)}</Badge>
                   )}
                   <span className="min-w-0">{outputStyleScopeHint}</span>
                 </div>
@@ -1330,6 +1387,8 @@ export function GeneralSettings() {
         </SettingsGroup>
       </SettingsSection>
 
+      <UsageWidgetSettings />
+      <LaunchAtLoginSettings />
       <PreventSleepSettings />
       <IdlePowerSettings />
 

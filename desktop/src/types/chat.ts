@@ -2,6 +2,8 @@ import type { ScheduledTaskTrigger } from './task'
 import type { PermissionMode } from './settings'
 import type { RuntimeSelection } from './runtime'
 import type { TeamMemberActivity, TeamMemberAutoRetry } from './team'
+import type { BrowserTakeoverState, BrowserUseActivityEvent } from '../api/browserUse'
+import type { ThemeStateSnapshot } from '../api/themes'
 
 // Source: src/server/ws/events.ts
 
@@ -116,6 +118,10 @@ export type ServerMessage =
       input: unknown
       description?: string
       displayName?: string
+      antigravityToolName?: string
+      subagentName?: string
+      supportsAllowAlways?: boolean
+      allowAlwaysLabel?: string
     }
   | {
       type: 'computer_use_permission_request'
@@ -145,6 +151,8 @@ export type ServerMessage =
       attemptStart?: boolean
       /** Re-sent about once a second while a compaction summary streams; absent on the first `compacting` status. */
       compactProgress?: CompactProgress
+      /** Explicitly flush any open streaming text block into a settled assistant message. */
+      flushStream?: boolean
     }
   | {
       type: 'runtime_config_applied'
@@ -182,6 +190,9 @@ export type ServerMessage =
   | { type: 'session_title_updated'; sessionId: string; title: string }
   /** Predicted next user prompt for the composer; sent after a turn ends. */
   | { type: 'prompt_suggestion'; suggestion: string }
+  | { type: 'browser_use_activity'; activity: BrowserUseActivityEvent }
+  | { type: 'browser_use_takeover'; takeover: BrowserTakeoverState }
+  | { type: 'theme_state_updated'; snapshot: ThemeStateSnapshot }
 
 export type CompactProgress = {
   /** Cumulative summary characters for the current compaction attempt; restarts from 0 on a CLI retry. */
@@ -445,6 +456,10 @@ export type UIMessage =
       input: unknown
       description?: string
       displayName?: string
+      antigravityToolName?: string
+      subagentName?: string
+      supportsAllowAlways?: boolean
+      allowAlwaysLabel?: string
       timestamp: number
     }
   | { id: string; type: 'error'; message: string; code: string; businessErrorCode?: string; transcriptMessageId?: string; timestamp: number }
