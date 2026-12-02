@@ -1,2 +1,2 @@
 #/bin/bash
-SERVER_HOST=0.0.0.0 bun run src/server/index.ts
+nohup SERVER_HOST=0.0.0.0 bun run src/server/index.ts &
