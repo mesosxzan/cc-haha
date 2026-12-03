@@ -83,6 +83,7 @@ type SettingsStore = {
   leanModeEnabled: boolean
   includeCyberRiskInstruction: boolean
   agentTeamsEnabled: boolean
+  agentTeamsDefaultForNewSessions: boolean
   maxConcurrentSubagents: number | null
   maxMessageSizeMb: number | null
   autoDreamEnabled: boolean
@@ -137,6 +138,7 @@ type SettingsStore = {
   setLeanModeEnabled: (enabled: boolean) => Promise<void>
   setIncludeCyberRiskInstruction: (included: boolean) => Promise<void>
   setAgentTeamsEnabled: (enabled: boolean) => Promise<void>
+  setAgentTeamsDefaultForNewSessions: (enabled: boolean) => Promise<void>
   setMaxConcurrentSubagents: (value: number | null) => Promise<void>
   setMaxMessageSizeMb: (value: number | null) => Promise<void>
   setAutoDreamEnabled: (enabled: boolean) => Promise<void>
@@ -246,6 +248,10 @@ let fastModeSaveVersion = 0
 let fastModePendingSaves = 0
 let fastModeSaveQueue: Promise<void> = Promise.resolve()
 let lastPersistedFastMode = false
+let agentTeamsDefaultSaveVersion = 0
+let agentTeamsDefaultPendingSaves = 0
+let agentTeamsDefaultSaveQueue: Promise<void> = Promise.resolve()
+let lastPersistedAgentTeamsDefault = false
 let autoQuestionUpdateQueue: Promise<unknown> = Promise.resolve()
 
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
@@ -260,6 +266,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   leanModeEnabled: false,
   includeCyberRiskInstruction: true,
   agentTeamsEnabled: true,
+  agentTeamsDefaultForNewSessions: false,
   maxConcurrentSubagents: null,
   maxMessageSizeMb: null,
   autoDreamEnabled: false,
@@ -317,6 +324,8 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const autoUpdateSavePendingAtStart = autoUpdatePendingSaves > 0
     const fastModeVersionAtStart = fastModeSaveVersion
     const fastModePendingAtStart = fastModePendingSaves > 0
+    const agentTeamsDefaultVersionAtStart = agentTeamsDefaultSaveVersion
+    const agentTeamsDefaultPendingAtStart = agentTeamsDefaultPendingSaves > 0
     set({ isLoading: true, error: null })
     try {
       const previousH5Access = get().h5Access
@@ -357,6 +366,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       if (hydrateFastMode) {
         lastPersistedFastMode = userSettings.fastMode === true
       }
+      const hydrateAgentTeamsDefault = !agentTeamsDefaultPendingAtStart && agentTeamsDefaultPendingSaves === 0 &&
+        agentTeamsDefaultVersionAtStart === agentTeamsDefaultSaveVersion
+      if (hydrateAgentTeamsDefault) {
+        lastPersistedAgentTeamsDefault = userSettings.agentTeamsDefaultForNewSessions === true
+      }
       // Nothing to do for the theme here: uiStore already applied it at
       // startup, and re-applying would re-persist and re-report it on every
       // provider switch.
@@ -382,6 +396,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         includeCyberRiskInstruction: !cyberRiskPendingAtStart && cyberRiskPendingSaves === 0 && cyberRiskVersionAtStart === cyberRiskSaveVersion
           ? userSettings.includeCyberRiskInstruction !== false : get().includeCyberRiskInstruction,
         agentTeamsEnabled: userSettings.agentTeamsEnabled !== false,
+        agentTeamsDefaultForNewSessions: hydrateAgentTeamsDefault
+          ? lastPersistedAgentTeamsDefault
+          : get().agentTeamsDefaultForNewSessions,
         // 读取时升级：旧设置或非法值归一为不限，不改写用户 JSON。
         maxConcurrentSubagents: isMaxConcurrentSubagents(userSettings.maxConcurrentSubagents)
           ? userSettings.maxConcurrentSubagents
@@ -578,6 +595,34 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     } catch (error) {
       set({ agentTeamsEnabled: prev })
       throw error
+    }
+  },
+
+  setAgentTeamsDefaultForNewSessions: async (enabled) => {
+    if (agentTeamsDefaultPendingSaves === 0) {
+      lastPersistedAgentTeamsDefault = get().agentTeamsDefaultForNewSessions
+    }
+    const saveVersion = ++agentTeamsDefaultSaveVersion
+    agentTeamsDefaultPendingSaves += 1
+    set({ agentTeamsDefaultForNewSessions: enabled })
+    const save = agentTeamsDefaultSaveQueue
+      .catch(() => undefined)
+      .then(async () => {
+        try {
+          await settingsApi.updateUser({ agentTeamsDefaultForNewSessions: enabled })
+          lastPersistedAgentTeamsDefault = enabled
+        } catch (error) {
+          if (saveVersion === agentTeamsDefaultSaveVersion) {
+            set({ agentTeamsDefaultForNewSessions: lastPersistedAgentTeamsDefault })
+          }
+          throw error
+        }
+      })
+    agentTeamsDefaultSaveQueue = save
+    try {
+      await save
+    } finally {
+      agentTeamsDefaultPendingSaves -= 1
     }
   },
 
