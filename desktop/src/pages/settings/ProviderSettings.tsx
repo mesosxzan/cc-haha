@@ -111,6 +111,24 @@ const FORM_FIELD_LABEL = 'text-sm font-medium text-[var(--color-text-primary)]'
 /** 11px helper line under a field. */
 const FORM_HINT = 'text-[11px] leading-[1.5] text-[var(--color-text-tertiary)]'
 
+const VERTEX_OFFICIAL_HOST_RE = /^(?:[a-z0-9-]+-)?aiplatform(?:\.[a-z0-9-]+)*\.googleapis\.com$/i
+const VERTEX_PROJECT_LOCATION_PATH_RE =
+  /^\/v\d+(?:alpha|beta\d*)?\/projects\/[^/]+\/locations\/[^/]+(?:\/publishers\/[^/]+(?:\/models(?:\/.+:(?:generateContent|streamGenerateContent|rawPredict|streamRawPredict))?)?)?$/i
+
+function isVertexBaseUrlMissingProjectPath(baseUrl: string): boolean {
+  const trimmed = baseUrl.trim()
+  if (!trimmed) return false
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return false
+  }
+  if (!VERTEX_OFFICIAL_HOST_RE.test(parsed.hostname)) return false
+  const pathname = parsed.pathname.replace(/\/+$/, '')
+  return !VERTEX_PROJECT_LOCATION_PATH_RE.test(pathname)
+}
+
 /**
  * The Provider panel and the add/edit provider modal.
  *
@@ -2360,7 +2378,17 @@ function ProviderFormModal({ open, onClose, mode, provider, presets, initialPres
               {t('settings.providers.baseUrl')}
               <span className="ml-0.5 text-[var(--color-error)]">*</span>
             </label>
-            <Tooltip content={t(isOpenaiApiFormat(apiFormat) ? 'settings.providers.baseUrlTooltipOpenai' : 'settings.providers.baseUrlTooltip')} placement="bottom-start">
+            <Tooltip
+              content={t(
+                apiFormat === 'google_vertex'
+                  ? 'settings.providers.baseUrlTooltipGoogleVertex'
+                  : isOpenaiApiFormat(apiFormat)
+                    ? 'settings.providers.baseUrlTooltipOpenai'
+                    : 'settings.providers.baseUrlTooltip',
+              )}
+              placement="bottom-start"
+              className="[overflow-wrap:anywhere]"
+            >
               <IconButton
                 icon={<Info size={12} strokeWidth={1.75} aria-hidden="true" />}
                 label={t('settings.providers.baseUrlHelp')}
@@ -2370,7 +2398,23 @@ function ProviderFormModal({ open, onClose, mode, provider, presets, initialPres
               />
             </Tooltip>
           </div>
-          <Input id={baseUrlInputId} required value={baseUrl} onChange={(e) => handleBaseUrlChange(e.target.value)} placeholder={t(isOpenaiApiFormat(apiFormat) ? 'settings.providers.baseUrlPlaceholderOpenai' : 'settings.providers.baseUrlPlaceholder')} className="font-mono text-[13px]" />
+          <Input
+            id={baseUrlInputId}
+            required
+            value={baseUrl}
+            onChange={(e) => handleBaseUrlChange(e.target.value)}
+            placeholder={t(
+              apiFormat === 'google_vertex'
+                ? 'settings.providers.baseUrlPlaceholderGoogleVertex'
+                : isOpenaiApiFormat(apiFormat)
+                  ? 'settings.providers.baseUrlPlaceholderOpenai'
+                  : 'settings.providers.baseUrlPlaceholder',
+            )}
+            hint={apiFormat === 'google_vertex'
+              ? <span className="[overflow-wrap:anywhere]">{t('settings.providers.baseUrlHintGoogleVertex')}</span>
+              : undefined}
+            className="font-mono text-[13px]"
+          />
           {isOpenaiApiFormat(apiFormat) && (
             <p className={FORM_HINT}>{t('settings.providers.baseUrlFullUrlHint')}</p>
           )}
@@ -2550,6 +2594,20 @@ function ProviderFormModal({ open, onClose, mode, provider, presets, initialPres
             />
             {apiFormat !== 'anthropic' && (
               <p className={FORM_HINT}>{t('settings.providers.proxyHint')}</p>
+            )}
+            {apiFormat === 'google_vertex' && (
+              isVertexBaseUrlMissingProjectPath(baseUrl) ? (
+                <p
+                  data-testid="vertex-api-format-base-url-hint"
+                  className="rounded-[var(--radius-md)] border border-[var(--color-warning)] bg-[var(--color-warning-container)] px-3 py-2 text-xs leading-5 text-[var(--color-on-warning-container)] [overflow-wrap:anywhere]"
+                >
+                  {t('settings.providers.apiFormatGoogleVertexBareUrlHint')}
+                </p>
+              ) : (
+                <p data-testid="vertex-api-format-base-url-hint" className={cx(FORM_HINT, '[overflow-wrap:anywhere]')}>
+                  {t('settings.providers.apiFormatGoogleVertexBaseUrlHint')}
+                </p>
+              )
             )}
             {/* The preset's own endpoint is still in the field above; a custom
                 preset brings none, so there is nothing to warn about. */}
