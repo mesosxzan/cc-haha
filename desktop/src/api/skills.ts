@@ -1,6 +1,14 @@
 import { api } from './client'
 import type { SkillMeta, SkillDetail } from '../types/skill'
 import type { SlashCommandOption } from '../types/slashCommand'
+import type { SkillBundleFile } from '../lib/skillBundle'
+
+export type SkillUploadResult = {
+  ok: true
+  status: 'uploaded' | 'overwritten' | 'skipped'
+  name: string
+  reason?: string
+}
 
 export const skillsApi = {
   list: (cwd?: string) => {
@@ -32,4 +40,13 @@ export const skillsApi = {
       { timeout: 120_000 },
     )
   },
+
+  upload: (payload: {
+    name: string
+    files: SkillBundleFile[]
+    conflictStrategy?: 'skip' | 'overwrite'
+  }) => api.post<SkillUploadResult>('/api/skills/upload', payload, { timeout: 120_000 }),
+
+  delete: (name: string) =>
+    api.delete<{ ok: true; deleted: string }>(`/api/skills/${encodeURIComponent(name)}`),
 }

@@ -87,6 +87,25 @@ export function remoteThemeRouteAllowed(parts: string[], method: string): boolea
   return parts.length === 4 && parts[3] === 'export-pack' && method === 'GET'
 }
 
+// Mirrors the reserved sub-routes in handleSkillsApi. Every keyword also matches
+// the skill-name regex, so the :name DELETE branch must never see them.
+const RESERVED_SKILL_PATHS = new Set(['commands', 'mentions', 'detail', 'upload'])
+
+/**
+ * Skills live in shared server state (~/.claude/skills), so authenticated remote
+ * browsers upload and delete the same user skills the desktop client manages.
+ * Public read-only share tokens stay blocked upstream in publicAccess.
+ */
+export function remoteSkillRouteAllowed(parts: string[], method: string): boolean {
+  if (parts.length === 2) return method === 'GET'
+  if (parts.length !== 3) return false
+  const sub = parts[2]
+  if (!sub) return false
+  if (sub === 'upload') return method === 'POST'
+  if (RESERVED_SKILL_PATHS.has(sub)) return method === 'GET'
+  return method === 'GET' || method === 'DELETE'
+}
+
 export function hasOnlyRemoteBrowserUsePatchKeys(input: Record<string, unknown>): boolean {
   return Object.keys(input).every((key) => REMOTE_BROWSER_USE_WRITE_KEYS.has(key))
 }

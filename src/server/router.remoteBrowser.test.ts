@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { handleApiRequest } from './router.js'
 import { ProviderService } from './services/providerService.js'
 import { SettingsService } from './services/settingsService.js'
@@ -211,6 +214,73 @@ describe('remote browser API routing', () => {
     expect(ProviderService.prototype.addProvider).not.toHaveBeenCalled()
     // Non-settings APIs retain the existing router behavior under remote context.
     expect((await request('/api/nonexistent')).status).toBe(404)
+  })
+})
+
+describe('remote browser skill routes', () => {
+  let tmpHome: string
+  let originalHome: string | undefined
+  let originalUserProfile: string | undefined
+  let originalClaudeConfigDir: string | undefined
+
+  beforeEach(() => {
+    // Uploads and deletes must land in a disposable skills root, never the real ~/.claude.
+    tmpHome = mkdtempSync(path.join(os.tmpdir(), 'remote-skills-test-'))
+    originalHome = process.env.HOME
+    originalUserProfile = process.env.USERPROFILE
+    originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
+    process.env.HOME = tmpHome
+    process.env.USERPROFILE = tmpHome
+    process.env.CLAUDE_CONFIG_DIR = path.join(tmpHome, '.claude')
+  })
+  afterEach(() => {
+    if (originalHome === undefined) delete process.env.HOME
+    else process.env.HOME = originalHome
+    if (originalUserProfile === undefined) delete process.env.USERPROFILE
+    else process.env.USERPROFILE = originalUserProfile
+    if (originalClaudeConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = originalClaudeConfigDir
+    rmSync(tmpHome, { recursive: true, force: true })
+  })
+
+  const uploadBody = {
+    name: 'fixture-skill',
+    files: [{ path: 'SKILL.md', contentBase64: Buffer.from('---\nname: fixture-skill\n---\nBody').toString('base64') }],
+  }
+
+  test('remote browsers upload, overwrite and delete user skills', async () => {
+    const created = await request('/api/skills/upload', 'POST', uploadBody)
+    expect(created.status).toBe(201)
+    expect(await created.json()).toMatchObject({ ok: true, status: 'uploaded', name: 'fixture-skill' })
+
+    const skipped = await request('/api/skills/upload', 'POST', uploadBody)
+    expect(skipped.status).toBe(200)
+    expect(await skipped.json()).toMatchObject({ status: 'skipped', reason: 'already_exists' })
+
+    const overwritten = await request('/api/skills/upload', 'POST', { ...uploadBody, conflictStrategy: 'overwrite' })
+    expect(overwritten.status).toBe(200)
+    expect(await overwritten.json()).toMatchObject({ status: 'overwritten' })
+
+    const deleted = await request('/api/skills/fixture-skill', 'DELETE')
+    expect(deleted.status).toBe(200)
+    expect(await deleted.json()).toEqual({ ok: true, deleted: 'fixture-skill' })
+    expect((await request('/api/skills/fixture-skill', 'DELETE')).status).toBe(404)
+  })
+
+  test('rejects unsupported skill route shapes remotely while desktop keeps prior behavior', async () => {
+    for (const [pathname, method] of [
+      ['/api/skills', 'POST'], ['/api/skills', 'DELETE'],
+      ['/api/skills/upload', 'GET'], ['/api/skills/upload', 'DELETE'],
+      ['/api/skills/commands', 'DELETE'], ['/api/skills/mentions', 'DELETE'], ['/api/skills/detail', 'DELETE'],
+      ['/api/skills/fixture-skill', 'PUT'], ['/api/skills/fixture-skill', 'POST'],
+      ['/api/skills/fixture-skill/extra', 'DELETE'], ['/api/skills/upload/extra', 'POST'],
+    ] as const) {
+      expect((await request(pathname, method)).status).toBe(403)
+    }
+    // The desktop context is unaffected by the remote allow-list: the same
+    // DELETE reaches the handler (404 — no such user skill) instead of 403.
+    expect((await request('/api/skills/commands', 'DELETE', undefined, false)).status).toBe(404)
+    expect((await request('/api/skills/fixture-skill', 'PUT', undefined, false)).status).toBe(405)
   })
 })
 

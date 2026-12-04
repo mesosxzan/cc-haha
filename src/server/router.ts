@@ -42,7 +42,7 @@ import { handleWorkflowsApi } from './api/workflows.js'
 import { handleVoiceApi } from './api/voice.js'
 import { apiPerformanceMonitor } from './services/apiPerformanceMonitor.js'
 
-import { hasOnlyRemoteBrowserUsePatchKeys, projectRemoteBrowserUseConfig, projectRemoteProvider, projectRemoteSettings, remoteBrowserUseRouteAllowed, remoteProviderRouteAllowed, remoteSettingsRouteAllowed, remoteThemeRouteAllowed, replaceRemoteCompatibility, validateRemoteBrowserUseConfigPatch, validateRemoteSettingsPatch, type ApiRequestContext } from './remoteBrowserPolicy.js'
+import { hasOnlyRemoteBrowserUsePatchKeys, projectRemoteBrowserUseConfig, projectRemoteProvider, projectRemoteSettings, remoteBrowserUseRouteAllowed, remoteProviderRouteAllowed, remoteSettingsRouteAllowed, remoteSkillRouteAllowed, remoteThemeRouteAllowed, replaceRemoteCompatibility, validateRemoteBrowserUseConfigPatch, validateRemoteSettingsPatch, type ApiRequestContext } from './remoteBrowserPolicy.js'
 import { ProviderService } from './services/providerService.js'
 import type { SavedProvider } from './types/provider.js'
 import { remoteProviderNeedsCredentials } from './remoteProviderCredentials.js'
@@ -66,7 +66,7 @@ async function handleApiRequestWithoutPerformance(req: Request, url: URL, contex
     parts[1] === 'usage-summary' ||
     parts[1] === 'server-auth' ||
     parts[1] === 'server-pair' ||
-    (parts[1] === 'skills' && req.method !== 'GET') ||
+    (parts[1] === 'skills' && !remoteSkillRouteAllowed(parts, req.method)) ||
     (parts[1] === 'mcp' && parts[2] === 'preflight') ||
     (parts[1] === 'adapters' && parts[2] === 'runtime' && parts[3] === 'restart') ||
     (parts[1] === 'themes' && !remoteThemeRouteAllowed(parts, req.method))

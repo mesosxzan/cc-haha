@@ -52,6 +52,11 @@ vi.mock('../components/chat/CodeViewer', () => ({
   CodeViewer: ({ code }: { code: string }) => <pre data-testid="code-viewer">{code}</pre>,
 }))
 
+let publicAccess = false
+vi.mock('../lib/publicAccessRuntime', () => ({
+  isPublicAccessRuntime: () => publicAccess,
+}))
+
 const MOCK_FETCH_SKILLS = vi.fn()
 const MOCK_FETCH_SKILL_DETAIL = vi.fn()
 const MOCK_CLEAR_SELECTION = vi.fn()
@@ -63,6 +68,7 @@ function switchToSkillsTab() {
 describe('Settings > Skills tab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    publicAccess = false
     useSettingsStore.setState({ locale: 'en' })
     useSessionStore.setState({
       sessions: [
@@ -94,6 +100,22 @@ describe('Settings > Skills tab', () => {
       fetchSkillDetail: MOCK_FETCH_SKILL_DETAIL,
       clearSelection: MOCK_CLEAR_SELECTION,
     })
+  })
+
+  it('shows the upload action for authenticated sessions and opens the dialog', () => {
+    render(<Settings />)
+    switchToSkillsTab()
+
+    fireEvent.click(screen.getByTestId('skill-upload-open'))
+    expect(screen.getByRole('dialog', { name: 'Upload a skill' })).toBeInTheDocument()
+  })
+
+  it('hides the upload action from public read-only share sessions', () => {
+    publicAccess = true
+    render(<Settings />)
+    switchToSkillsTab()
+
+    expect(screen.queryByTestId('skill-upload-open')).not.toBeInTheDocument()
   })
 
   it('renders browser summary and grouped skill cards', () => {

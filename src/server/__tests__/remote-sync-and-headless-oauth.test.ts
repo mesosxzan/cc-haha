@@ -237,7 +237,10 @@ describe('remote sync APIs (providers import, skills upload/delete, MCP prefligh
     expect(openaiBody.manual).toBe(true)
     expect(openaiBody.redirectUri).toBe('http://localhost:1455/auth/callback')
 
-    // 5. H5 browser token is blocked from providers/import, skills/upload, and mcp/preflight
+    // 5. H5 browser token is blocked from providers/import and mcp/preflight.
+    // Skills upload/delete are shared server state an authenticated H5 session
+    // may manage (same trust level as themes); malformed bodies fail handler
+    // validation, and reserved sub-routes never reach the DELETE :name branch.
     const h5 = await new H5AccessService().enable()
     const h5Headers = {
       Authorization: `Bearer ${h5.token!}`,
@@ -245,8 +248,21 @@ describe('remote sync APIs (providers import, skills upload/delete, MCP prefligh
       'X-Forwarded-For': '203.0.113.10',
     }
     expect((await fetch(`${baseUrl}/api/providers/import`, { method: 'POST', headers: h5Headers, body: '{}' })).status).toBe(403)
-    expect((await fetch(`${baseUrl}/api/skills/upload`, { method: 'POST', headers: h5Headers, body: '{}' })).status).toBe(403)
+    expect((await fetch(`${baseUrl}/api/skills/upload`, { method: 'POST', headers: h5Headers, body: '{}' })).status).toBe(400)
+    expect((await fetch(`${baseUrl}/api/skills/commands`, { method: 'DELETE', headers: h5Headers })).status).toBe(403)
     expect((await fetch(`${baseUrl}/api/mcp/preflight`, { method: 'POST', headers: h5Headers, body: '{}' })).status).toBe(403)
+
+    const h5Upload = await fetch(`${baseUrl}/api/skills/upload`, {
+      method: 'POST',
+      headers: h5Headers,
+      body: JSON.stringify({
+        name: 'h5-uploaded-skill',
+        files: [{ path: 'SKILL.md', contentBase64: Buffer.from('---\nname: h5-uploaded-skill\n---\nBody').toString('base64') }],
+      }),
+    })
+    expect(h5Upload.status).toBe(201)
+    const h5Delete = await fetch(`${baseUrl}/api/skills/h5-uploaded-skill`, { method: 'DELETE', headers: h5Headers })
+    expect(h5Delete.status).toBe(200)
   })
 
   test('provider batch import isolates invalid entries, strips RFC1918 proxies, and MCP preflight rejects headersHelper & desktop args paths', async () => {

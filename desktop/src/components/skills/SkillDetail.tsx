@@ -4,6 +4,8 @@ import { useSkillStore } from '../../stores/skillStore'
 import { useTranslation } from '../../i18n'
 import { useUIStore } from '../../stores/uiStore'
 import { marketApi } from '../../api/market'
+import { skillsApi } from '../../api/skills'
+import { isPublicAccessRuntime } from '../../lib/publicAccessRuntime'
 import { useMarketStore } from '../../stores/marketStore'
 import { SkillDetailView, type SkillDetailMetaItem } from '../market/SkillDetailView'
 import type { PreviewFileContent } from '../market/FilePreview'
@@ -16,6 +18,8 @@ export function SkillDetail({ embedded = false }: { embedded?: boolean }) {
   const t = useTranslation()
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [uninstalling, setUninstalling] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const handleBack = useCallback(() => {
     const returnTab = selectedSkillReturnTab
@@ -117,6 +121,30 @@ export function SkillDetail({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
+  const runDelete = async () => {
+    setDeleting(true)
+    try {
+      await skillsApi.delete(skillMeta.name)
+      useUIStore.getState().addToast({
+        type: 'success',
+        message: t('settings.skills.delete.success', { name: skillMeta.displayName || skillMeta.name }),
+      })
+      setConfirmDelete(false)
+      clearSelection()
+      void fetchSkills(selectedSkillContext || undefined)
+    } catch (err) {
+      useUIStore.getState().addToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  // Market installs keep the uninstall flow (it syncs market state); a plain
+  // user skill — uploaded or hand-placed — deletes through the skills API.
+  // Project/plugin skills are not the server's to remove.
   const actions = marketMeta ? (
     <Button
       variant="danger-outline"
@@ -127,6 +155,17 @@ export function SkillDetail({ embedded = false }: { embedded?: boolean }) {
       onClick={() => setConfirmUninstall(true)}
     >
       {uninstalling ? t('market.uninstall.uninstalling') : t('market.uninstall.action')}
+    </Button>
+  ) : skillMeta.source === 'user' && !isPublicAccessRuntime() ? (
+    <Button
+      variant="danger-outline"
+      size="base"
+      data-testid="user-skill-delete-button"
+      loading={deleting}
+      icon={<Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+      onClick={() => setConfirmDelete(true)}
+    >
+      {deleting ? t('settings.skills.delete.deleting') : t('settings.skills.delete.action')}
     </Button>
   ) : undefined
 
@@ -171,6 +210,20 @@ export function SkillDetail({ embedded = false }: { embedded?: boolean }) {
         cancelLabel={t('market.installConfirm.cancel')}
         confirmVariant="danger"
         loading={uninstalling}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => void runDelete()}
+        title={t('settings.skills.delete.confirmTitle')}
+        body={t('settings.skills.delete.confirmMessage', {
+          name: skillMeta.displayName || skillMeta.name,
+        })}
+        confirmLabel={t('settings.skills.delete.action')}
+        cancelLabel={t('market.installConfirm.cancel')}
+        confirmVariant="danger"
+        loading={deleting}
       />
     </>
   )

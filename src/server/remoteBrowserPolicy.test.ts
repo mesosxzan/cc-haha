@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createSandboxedTestEnvironment } from '../../scripts/pr/test-environment.js'
-import { projectRemoteAgents, projectRemoteConnectors, projectRemoteProvider, projectRemoteSettings, projectRemoteWorkflows, remoteProviderRouteAllowed, remoteSettingsRouteAllowed, replaceRemoteCompatibility, validateRemoteSettingsPatch } from './remoteBrowserPolicy.js'
+import { projectRemoteAgents, projectRemoteConnectors, projectRemoteProvider, projectRemoteSettings, projectRemoteWorkflows, remoteProviderRouteAllowed, remoteSettingsRouteAllowed, remoteSkillRouteAllowed, replaceRemoteCompatibility, validateRemoteSettingsPatch } from './remoteBrowserPolicy.js'
 import { SavedProviderSchema, ImageGenerationConfigSchema } from './types/provider.js'
 
 test('remote image settings preserve the protocol while redacting image credentials', () => {
@@ -81,6 +81,28 @@ test('remote settings boundary permits only intended provider routes and General
   expect(validateRemoteSettingsPatch({ autoQuestion: { enabled: true, timeoutMinutes: 5 } })).toBe(true)
   expect(validateRemoteSettingsPatch({ autoQuestion: { enabled: true, timeoutMinutes: 3 } })).toBe(false)
   expect(validateRemoteSettingsPatch({ autoQuestion: { enabled: true, timeoutMinutes: 5, future: true } })).toBe(false)
+})
+
+test('remote skill policy allows upload and user-skill delete without shadowing reserved routes', () => {
+  const parts = (pathname: string) => pathname.split('/').filter(Boolean)
+  expect(remoteSkillRouteAllowed(parts('/api/skills'), 'GET')).toBe(true)
+  expect(remoteSkillRouteAllowed(parts('/api/skills'), 'POST')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/upload'), 'POST')).toBe(true)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/upload'), 'GET')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/upload'), 'DELETE')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/my-skill'), 'GET')).toBe(true)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/my-skill'), 'DELETE')).toBe(true)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/my-skill'), 'PUT')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/my-skill'), 'POST')).toBe(false)
+  // Reserved keywords also match the skill-name regex; DELETE must never reach them.
+  for (const reserved of ['commands', 'mentions', 'detail']) {
+    expect(remoteSkillRouteAllowed(parts(`/api/skills/${reserved}`), 'GET')).toBe(true)
+    expect(remoteSkillRouteAllowed(parts(`/api/skills/${reserved}`), 'DELETE')).toBe(false)
+    expect(remoteSkillRouteAllowed(parts(`/api/skills/${reserved}`), 'POST')).toBe(false)
+  }
+  expect(remoteSkillRouteAllowed(parts('/api/skills/my-skill/extra'), 'DELETE')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/upload/extra'), 'POST')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/'), 'DELETE')).toBe(false)
 })
 
 test('LAN and public provider CRUD redact and preserve keys; General edits isolate desktop secrets', async () => {
