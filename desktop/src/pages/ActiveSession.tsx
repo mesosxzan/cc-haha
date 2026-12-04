@@ -382,6 +382,12 @@ export function ActiveSession({ sessionId, active = true }: { sessionId?: string
   const activeTabId = sessionId ?? selectedTabId
   const activeTabType = useTabStore((s) => s.tabs.find((tab) => tab.sessionId === (sessionId ?? s.activeTabId))?.type ?? null)
   const activeTabTitle = useTabStore((s) => s.tabs.find((tab) => tab.sessionId === (sessionId ?? s.activeTabId))?.title)
+  // Only the main phone session page answers waiting requests from the approval
+  // dock in the composer's place (ChatInput). A member's page or a subagent
+  // page keeps the full card in its transcript, so its cards must not shrink to
+  // a marker pointing at a dock that never renders — the question would show
+  // as an unanswerable line instead of the form.
+  const decisionsInComposer = isMobileLayout && activeTabType !== 'team-member' && activeTabType !== 'subagent'
   const sessions = useSessionStore((s) => s.sessions)
   const connectToSession = useChatStore((s) => s.connectToSession)
   const stopBackgroundTask = useChatStore((s) => s.stopBackgroundTask)
@@ -1059,7 +1065,7 @@ export function ActiveSession({ sessionId, active = true }: { sessionId?: string
                 ) : (
                   <TrajectoryLinkContext.Provider value={isMobileLayout ? null : trajectoryLink}>
                     <MessageList sessionId={activeTabId ?? undefined} visible={active && !showTrajectory && !isWorkspaceFull}
-                      compact={showRightPanel} mobileLayout={isMobileLayout} decisionsInComposer={isMobileLayout} />
+                      compact={showRightPanel} mobileLayout={isMobileLayout} decisionsInComposer={decisionsInComposer} />
                   </TrajectoryLinkContext.Provider>
                 )}
               </div>

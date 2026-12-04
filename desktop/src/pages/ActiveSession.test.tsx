@@ -68,8 +68,8 @@ vi.mock('../hooks/useMobileViewport', () => ({
 }))
 
 vi.mock('../components/chat/MessageList', () => ({
-  MessageList: ({ compact, sessionId }: { compact?: boolean; sessionId?: string }) => (
-    <div data-testid="message-list" data-compact={compact ? 'true' : 'false'} data-session-id={sessionId} />
+  MessageList: ({ compact, sessionId, decisionsInComposer }: { compact?: boolean; sessionId?: string; decisionsInComposer?: boolean }) => (
+    <div data-testid="message-list" data-compact={compact ? 'true' : 'false'} data-session-id={sessionId} data-decisions-in-composer={decisionsInComposer ? 'true' : 'false'} />
   ),
 }))
 
@@ -502,6 +502,26 @@ describe('ActiveSession trajectory view', () => {
     expect(screen.queryByRole('tab', { name: 'Trajectory' })).not.toBeInTheDocument()
     expect(screen.queryByTestId('trajectory-view')).not.toBeInTheDocument()
     expect(screen.getByTestId('message-list').parentElement).not.toHaveClass('hidden')
+  })
+
+  // Regression: on touch-H5 web every tab got `decisionsInComposer`, but only
+  // the main session page's composer hosts the approval dock. A member or
+  // subagent page shrank its AskUserQuestion card to a marker line pointing at
+  // a dock that never renders, so the question could not be answered as a form.
+  it.each([
+    ['session', true],
+    ['team-member', false],
+    ['subagent', false],
+  ] as const)('shrinks decision cards to composer markers only where the dock exists (phone %s tab)', (tabType, expected) => {
+    viewportMocks.isMobile = true
+    const id = `mobile-decisions-${tabType}`
+    seedSession(id)
+    useTabStore.setState({
+      activeTabId: id,
+      tabs: [{ sessionId: id, title: 'Main', type: tabType, status: 'idle' }],
+    })
+    render(<ActiveSession sessionId={id} />)
+    expect(screen.getByTestId('message-list')).toHaveAttribute('data-decisions-in-composer', expected ? 'true' : 'false')
   })
 })
 

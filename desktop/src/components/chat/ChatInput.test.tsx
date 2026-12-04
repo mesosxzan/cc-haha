@@ -3770,6 +3770,58 @@ describe('ChatInput file mentions', () => {
     expect(screen.getByTestId('chat-input-panel')).toBeInTheDocument()
   })
 
+  // Regression: a member page and a side chat keep the full decision card in
+  // their transcript (their MessageList hosts no `decisionsInComposer`), so
+  // their composer must not surrender its slot to an approval bar that only
+  // exists on the main phone session page.
+  it.each(['side chat', 'member page'])('keeps the composer on a phone %s while a question waits there', async (surface) => {
+    viewportMocks.isMobile = true
+    const request = {
+      requestId: 'perm-q',
+      toolName: 'AskUserQuestion',
+      toolUseId: 'toolu-q',
+      input: { questions: [{ question: 'Which channel?', options: [{ label: 'Stable' }, { label: 'Beta' }] }] },
+    }
+    if (surface === 'side chat') {
+      useSideChatStore.setState({ entries: { [sessionId]: {
+        sessionId, parentSessionId: 'side-parent', workDir: '/repo', title: 'Side chat', ephemeral: true,
+      } } })
+    } else {
+      const memberTab = 'team-member:incarnation-1:asker%40greeting-team'
+      useTabStore.setState({
+        activeTabId: memberTab,
+        tabs: [{
+          sessionId: memberTab, title: 'asker', type: 'team-member', status: 'idle',
+          teamLeadSessionId: sessionId, teamMemberAgentId: 'asker@greeting-team', teamIncarnationId: 'incarnation-1',
+        }],
+      })
+      useTeamStore.setState({
+        memberTeamBySession: {
+          [memberTab]: {
+            name: 'greeting-team', incarnationId: 'incarnation-1', leadSessionId: sessionId,
+            members: [{ agentId: 'asker@greeting-team', name: 'asker', role: 'general-purpose', status: 'running', sessionId: 'member-cli-session' }],
+          },
+        },
+      })
+      useChatStore.setState((state) => ({
+        sessions: { ...state.sessions, [memberTab]: { ...state.sessions[sessionId]! } },
+      }))
+    }
+    render(<ChatInput />)
+    act(() => {
+      const target = useTabStore.getState().activeTabId!
+      useChatStore.setState((state) => ({
+        sessions: {
+          ...state.sessions,
+          [target]: { ...state.sessions[target]!, pendingPermission: request, pendingPermissions: { [request.requestId]: request } },
+        },
+      }))
+    })
+    expect(screen.queryByTestId('mobile-approval-dock')).not.toBeInTheDocument()
+    expect(screen.getByTestId('chat-input-panel')).toBeInTheDocument()
+    act(() => useTeamStore.setState({ memberTeamBySession: {} }))
+  })
+
   it('leaves the desktop composer alone while a request waits, since the card is in the transcript', async () => {
     render(<ChatInput />)
     await waitFor(() => {

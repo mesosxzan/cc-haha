@@ -1874,7 +1874,12 @@ export function ChatInput({ variant = 'default', compact = false, sessionId, vis
   // On a phone a waiting request takes the composer's place (MessageList shows
   // a marker where the card was). Not for a member's page or a side chat:
   // neither hosts its list with `decisionsInComposer`, so the card stays there.
-  const approvalInComposer = isMobileComposer && !isMemberSession && !sideChat && !!activeTabId &&
+  // `team-member` counts even before team state hydrates — ActiveSession marks
+  // its transcript cards on tab type alone, and a composer that yielded its
+  // slot while the store was still empty would leave the question with neither
+  // a card nor a dock to answer it from.
+  const approvalInComposer = isMobileComposer && !isMemberSession && !sideChat &&
+    activeTabType !== 'team-member' && !!activeTabId &&
     listPendingPermissions(sessionState).length > 0
   if (approvalInComposer) {
     return (
