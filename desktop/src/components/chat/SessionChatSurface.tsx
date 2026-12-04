@@ -118,7 +118,11 @@ export function SessionChatSurface({
             activityRailOpen ? 'pr-[352px]' : '',
             chatColumnHidden ? 'hidden' : '',
             compact
-              ? compactColumnClassName ?? 'min-w-[400px] flex-1 bg-[var(--color-surface)]'
+              // `v6c-main-canvas` (components layer), not a `bg-…` utility:
+              // utilities outrank the `data-custom-wallpaper` transparency
+              // override and would paint an opaque wall over the wallpaper
+              // whenever the side panel splits the canvas.
+              ? compactColumnClassName ?? 'v6c-main-canvas min-w-[400px] flex-1'
               : isMobileLayout
                 ? 'flex-1'
                 : 'min-w-[360px] flex-1',

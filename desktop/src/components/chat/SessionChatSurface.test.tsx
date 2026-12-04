@@ -64,10 +64,13 @@ describe('SessionChatSurface', () => {
       </SessionChatSurface>,
     )
 
-    expect(screen.getByTestId('session-chat-column')).toHaveClass(
-      'min-w-[400px]',
-      'bg-[var(--color-surface)]',
-    )
+    // Regression: the compact column used `bg-[var(--color-surface)]` — a
+    // Tailwind utility that outranks the components-layer
+    // `html[data-custom-wallpaper="true"] … .v6c-main-canvas` transparency
+    // override, so opening the side panel hid the theme wallpaper.
+    const column = screen.getByTestId('session-chat-column')
+    expect(column).toHaveClass('min-w-[400px]', 'v6c-main-canvas')
+    expect(column.className).not.toContain('bg-[var(--color-surface)]')
     expect(screen.getByText('Workbench')).toBeInTheDocument()
   })
 })

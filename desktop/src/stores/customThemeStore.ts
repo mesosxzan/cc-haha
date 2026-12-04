@@ -628,6 +628,7 @@ export const useCustomThemeStore = create<CustomThemeStore>((set, get) => ({
       description: useEnglish ? preset.descriptionEn : preset.description,
       baseGround: preset.baseGround,
       tokens: preset.tokens,
+      terminalTokens: preset.terminalTokens,
       windowBackground: preset.windowBackground,
       visuals: preset.visuals,
     })
@@ -650,6 +651,7 @@ export const useCustomThemeStore = create<CustomThemeStore>((set, get) => ({
       description: useEnglish ? preset.descriptionEn : preset.description,
       baseGround: preset.baseGround,
       tokens: preset.tokens,
+      terminalTokens: preset.terminalTokens,
       windowBackground: preset.windowBackground,
       visuals: preset.visuals,
       activate: scope === 'active',

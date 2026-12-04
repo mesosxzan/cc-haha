@@ -8,10 +8,22 @@ import {
 import { parseUploadedAssetRef } from '../../../../src/shared/themeVisualCatalog'
 import claudeFableUrl from '@/assets/theme-skins/claude-fable.webp'
 import claudeOpusUrl from '@/assets/theme-skins/claude-opus.webp'
+import blossomDragonMascotUrl from '@/assets/theme-skins/blossom-dragon-mascot.webp'
+import moonlitPeaksMascotUrl from '@/assets/theme-skins/moonlit-peaks-mascot.webp'
+import blossomDragonWallpaperUrl from '@/assets/theme-skins/blossom-dragon-wallpaper.webp'
+import moonlitPeaksWallpaperUrl from '@/assets/theme-skins/moonlit-peaks-wallpaper.webp'
 
 export const BUILTIN_MASCOT_URLS: Readonly<Record<string, string>> = {
   'claude-fable': claudeFableUrl,
   'claude-opus': claudeOpusUrl,
+  'blossom-dragon-mascot': blossomDragonMascotUrl,
+  'moonlit-peaks-mascot': moonlitPeaksMascotUrl,
+}
+
+/** Image-backed built-in wallpapers (ambient CSS presets resolve separately). */
+export const BUILTIN_WALLPAPER_URLS: Readonly<Record<string, string>> = {
+  'blossom-dragon-clouds': blossomDragonWallpaperUrl,
+  'moonlit-peaks': moonlitPeaksWallpaperUrl,
 }
 
 const MAX_UPLOADED_BLOB_CACHE = 32
@@ -42,6 +54,11 @@ function rememberUploadedBlobUrl(assetId: string, objectUrl: string): void {
 export function getBuiltinMascotUrl(assetId: string | null | undefined): string | null {
   if (!assetId) return null
   return BUILTIN_MASCOT_URLS[assetId] ?? null
+}
+
+export function getBuiltinWallpaperUrl(source: string | null | undefined): string | null {
+  if (!source) return null
+  return BUILTIN_WALLPAPER_URLS[source] ?? null
 }
 
 async function fetchUploadedThemeAssetBlobUrl(assetId: string): Promise<string | null> {

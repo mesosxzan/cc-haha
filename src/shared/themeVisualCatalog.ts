@@ -52,7 +52,7 @@ export type CustomThemeVisuals = {
 }
 
 export type BuiltinThemeMascotMeta = {
-  id: 'claude-fable' | 'claude-opus'
+  id: 'claude-fable' | 'claude-opus' | 'blossom-dragon-mascot' | 'moonlit-peaks-mascot'
   name: string
   nameEn: string
   recommendedGround: 'light' | 'dark'
@@ -61,7 +61,7 @@ export type BuiltinThemeMascotMeta = {
 }
 
 export type BuiltinThemeWallpaperMeta = {
-  id: 'starlight-study' | 'warm-atelier' | 'soft-blossom' | 'grid-blueprint'
+  id: 'starlight-study' | 'warm-atelier' | 'soft-blossom' | 'grid-blueprint' | 'blossom-dragon-clouds' | 'moonlit-peaks'
   name: string
   nameEn: string
   recommendedGround: 'light' | 'dark'
@@ -84,6 +84,22 @@ export const BUILTIN_THEME_MASCOTS: readonly BuiltinThemeMascotMeta[] = [
     recommendedGround: 'light',
     accentHint: '#C4622D',
     description: '橙波浪长发、雏菊蝴蝶结发卡、半滑金丝眼镜与奶油茶会裙的 Q 版立绘，适合暖纸午后茶会或柔和卡哇伊皮肤。',
+  },
+  {
+    id: 'blossom-dragon-mascot',
+    name: '樱雾小龙',
+    nameEn: 'Blossom Dragon',
+    recommendedGround: 'light',
+    accentHint: '#B26A63',
+    description: '暖粉樱雾里的 Q 版小白龙立绘，玫瑰陶土点睛，绝配樱雾龙云等柔粉浅色皮肤。',
+  },
+  {
+    id: 'moonlit-peaks-mascot',
+    name: '夜山灵龙',
+    nameEn: 'Moonlit Peaks Dragon',
+    recommendedGround: 'dark',
+    accentHint: '#C4523A',
+    description: '月白青玉色调的 Q 版灵龙立绘，绝配夜山月白等墨蓝山水暗色皮肤。',
   },
 ] as const
 
@@ -115,6 +131,20 @@ export const BUILTIN_THEME_WALLPAPERS: readonly BuiltinThemeWallpaperMeta[] = [
     nameEn: 'Blueprint Grid',
     recommendedGround: 'dark',
     description: '极细科技点阵网格叠加微弱强调色顶光，绝配机能直角与赛博朋克主题。',
+  },
+  {
+    id: 'blossom-dragon-clouds',
+    name: '樱雾祥云游龙',
+    nameEn: 'Blossom Dragon Clouds',
+    recommendedGround: 'light',
+    description: '暖白柔粉樱雾中祥云与游龙若隐若现的插画壁纸，绝配樱雾龙云浅色皮肤。',
+  },
+  {
+    id: 'moonlit-peaks',
+    name: '夜山月白山水',
+    nameEn: 'Moonlit Peaks',
+    recommendedGround: 'dark',
+    description: '墨蓝夜山与月白雾气的山水插画壁纸，绝配夜山月白暗色皮肤。',
   },
 ] as const
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { useAppliedCustomThemeVisuals, useResolvedThemeAssetUrl } from './themeVisualAssets'
+import { getBuiltinWallpaperUrl, useAppliedCustomThemeVisuals, useResolvedThemeAssetUrl } from './themeVisualAssets'
 import type { ThemeMascotScale, ThemeWallpaperPosition } from '../../../../src/shared/themeVisualCatalog'
 
 const OBJECT_POSITION_MAP: Record<ThemeWallpaperPosition, string> = {
@@ -90,7 +90,8 @@ export function ThemeVisualBackdrop({
   const uploadedWallpaperUrl = useResolvedThemeAssetUrl(
     showWallpaper && wallpaper?.source.startsWith('asset:') ? wallpaper.source : null,
   )
-  const ambientStyle = showWallpaper && wallpaper && !wallpaper.source.startsWith('asset:')
+  const wallpaperUrl = (showWallpaper ? getBuiltinWallpaperUrl(wallpaper?.source) : null) ?? uploadedWallpaperUrl
+  const ambientStyle = showWallpaper && wallpaper && !wallpaperUrl
     ? getAmbientWallpaperStyle(wallpaper.source, wallpaper.opacity ?? 0.24)
     : null
 
@@ -102,7 +103,7 @@ export function ThemeVisualBackdrop({
   )
   const cornerMascotUrl = useResolvedThemeAssetUrl(showCornerMascot ? mascot?.assetId : null)
 
-  if (!ambientStyle && !uploadedWallpaperUrl && !cornerMascotUrl) return null
+  if (!ambientStyle && !wallpaperUrl && !cornerMascotUrl) return null
 
   return (
     <>
@@ -114,7 +115,7 @@ export function ThemeVisualBackdrop({
           style={ambientStyle}
         />
       )}
-      {uploadedWallpaperUrl && wallpaper && (
+      {wallpaperUrl && wallpaper && (
         <div
           aria-hidden="true"
           data-testid={`theme-wallpaper-image-${surface}`}
@@ -122,7 +123,7 @@ export function ThemeVisualBackdrop({
           style={{ opacity: wallpaper.opacity ?? 0.22 }}
         >
           <img
-            src={uploadedWallpaperUrl}
+            src={wallpaperUrl}
             alt=""
             draggable={false}
             className="h-full w-full object-cover"

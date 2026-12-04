@@ -8,7 +8,11 @@
 
 import type { CustomThemeVisuals } from './themeVisualCatalog.js'
 
-export type BuiltinThemeSkinId = 'lady-claude-starlight' | 'claude-opus-tea-party'
+export type BuiltinThemeSkinId =
+  | 'lady-claude-starlight'
+  | 'claude-opus-tea-party'
+  | 'blossom-longyun'
+  | 'ye-shan-yue-bai'
 
 export type BuiltinThemeSkinPreset = {
   id: BuiltinThemeSkinId
@@ -19,6 +23,7 @@ export type BuiltinThemeSkinPreset = {
   baseGround: 'dark' | 'light'
   windowBackground: string
   tokens: Record<string, string>
+  terminalTokens?: Record<string, string>
   swatch: {
     sidebar: string
     background: string
@@ -130,6 +135,144 @@ export const BUILTIN_THEME_SKINS: readonly BuiltinThemeSkinPreset[] = [
       chrome: {
         radiusStyle: 'soft',
         surfaceOpacity: 0.91,
+      },
+    },
+  },
+  {
+    id: 'blossom-longyun',
+    name: '樱雾龙云',
+    nameEn: 'Blossom Dragon Clouds',
+    description: '暖白柔粉樱雾底，祥云游龙隐于雾中，玫瑰陶土点睛，柔角玻璃卡片与 Q 版小龙。',
+    descriptionEn: 'Warm blossom-mist ground with a dragon drifting through auspicious clouds, rose-terracotta accent, soft glass cards & chibi dragon',
+    baseGround: 'light',
+    windowBackground: '#FAE9E5',
+    tokens: {
+      '--cc-bg': '#FAE9E5',
+      '--cc-paper': '#FDF1EF',
+      '--cc-s0': '#EFC9C4',
+      '--cc-s1': '#F5D9D3',
+      '--cc-s2': '#FEFAF9',
+      '--cc-user-msg': '#F8DFDA',
+      '--cc-bd': '#FAE4DF',
+      '--cc-bd2': '#F3CFCA',
+      '--cc-bd-strong': '#AF7872',
+      '--cc-t1': '#2F2320',
+      '--cc-t2': '#6D5450',
+      // Darkened from the original draft (#927874) so tertiary text clears
+      // WCAG AA on both the canvas and the deeper sidebar ground.
+      '--cc-t3': '#6B504B',
+      '--cc-ac': '#B26A63',
+      '--v6c-send-fill': '#9C554E',
+      '--v6c-send-fg': '#FFFFFF',
+      '--cc-code': '#FEF6F4',
+      '--color-code-keyword': '#A8544E',
+      '--color-code-string': '#4F7A55',
+      '--color-code-comment': '#8E736E',
+      '--color-code-function': '#3F6B8A',
+      '--color-code-number': '#9A6B22',
+      '--color-code-type': '#6A4F8A',
+    },
+    terminalTokens: {
+      '--color-terminal-bg': '#FEF6F4',
+      '--color-terminal-fg': '#2F2320',
+      '--color-terminal-cursor': '#B26A63',
+    },
+    swatch: {
+      sidebar: '#EFC9C4',
+      background: '#FAE9E5',
+      surface: '#F5D9D3',
+      border: '#FAE4DF',
+      borderStrong: '#F3CFCA',
+      text: '#2F2320',
+      mutedText: '#6B504B',
+      accent: '#B26A63',
+    },
+    visuals: {
+      wallpaper: {
+        source: 'blossom-dragon-clouds',
+        scope: 'both',
+        opacity: 0.4,
+        blur: 1,
+        position: 'center',
+      },
+      mascot: {
+        assetId: 'blossom-dragon-mascot',
+        placement: 'both',
+        opacity: 0.5,
+        scale: 'md',
+      },
+      chrome: {
+        radiusStyle: 'soft',
+        surfaceOpacity: 0.86,
+      },
+    },
+  },
+  {
+    id: 'ye-shan-yue-bai',
+    name: '夜山月白',
+    nameEn: 'Moonlit Peaks',
+    description: '夜山墨蓝为底、月白作字、朱砂点睛的山水暗色皮肤，夜读不刺眼。',
+    descriptionEn: 'Ink-blue night peaks with moon-white text and a cinnabar accent — a landscape dark skin that stays gentle for night reading',
+    baseGround: 'dark',
+    windowBackground: '#131B25',
+    tokens: {
+      '--cc-bg': '#131B25',
+      '--cc-paper': '#101720',
+      '--cc-s0': '#0D1117',
+      '--cc-s1': '#1B2431',
+      '--cc-s2': '#232E3C',
+      '--cc-user-msg': '#24303C',
+      '--cc-bd': '#283342',
+      '--cc-bd2': '#334151',
+      '--cc-bd-strong': '#6C7B89',
+      '--cc-t1': '#E8EDF2',
+      '--cc-t2': '#AEBCC9',
+      '--cc-t3': '#7C8B99',
+      // Slightly deeper than the original draft (#C9563B) so white button
+      // foreground clears WCAG AA (4.5:1) on the accent fill.
+      '--cc-ac': '#C4523A',
+      '--v6c-send-fill': '#BD4A2F',
+      '--v6c-send-fg': '#F4F7FA',
+      '--cc-code': '#0B0F14',
+      '--color-code-keyword': '#E08A6B',
+      '--color-code-string': '#93BB93',
+      '--color-code-comment': '#6B7A87',
+      '--color-code-function': '#8FB0D4',
+      '--color-code-number': '#D6AE76',
+      '--color-code-type': '#B49AD4',
+    },
+    terminalTokens: {
+      '--color-terminal-bg': '#0A0E13',
+      '--color-terminal-fg': '#E8EDF2',
+      '--color-terminal-cursor': '#C4523A',
+    },
+    swatch: {
+      sidebar: '#0D1117',
+      background: '#131B25',
+      surface: '#1B2431',
+      border: '#283342',
+      borderStrong: '#334151',
+      text: '#E8EDF2',
+      mutedText: '#7C8B99',
+      accent: '#C4523A',
+    },
+    visuals: {
+      wallpaper: {
+        source: 'moonlit-peaks',
+        scope: 'both',
+        opacity: 0.45,
+        blur: 1,
+        position: 'center',
+      },
+      mascot: {
+        assetId: 'moonlit-peaks-mascot',
+        placement: 'both',
+        opacity: 0.34,
+        scale: 'md',
+      },
+      chrome: {
+        radiusStyle: 'sharp',
+        surfaceOpacity: 0.88,
       },
     },
   },

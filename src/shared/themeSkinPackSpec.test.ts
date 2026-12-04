@@ -78,6 +78,8 @@ describe('themeSkinPackSpec & themeVisualCatalog', () => {
     expect(BUILTIN_THEME_SKINS.map((s) => s.id)).toEqual([
       'lady-claude-starlight',
       'claude-opus-tea-party',
+      'blossom-longyun',
+      'ye-shan-yue-bai',
     ])
     for (const skin of BUILTIN_THEME_SKINS) {
       const validation = validateThemeInput({

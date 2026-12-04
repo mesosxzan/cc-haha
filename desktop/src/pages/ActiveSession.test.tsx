@@ -506,6 +506,23 @@ describe('ActiveSession trajectory view', () => {
 })
 
 describe('ActiveSession task polling', () => {
+  it('keeps the split chat column and workbench panel wallpaper-transparent', () => {
+    // Regression: both surfaces used `bg-[var(--color-surface)]` utilities,
+    // which outrank the components-layer `data-custom-wallpaper` transparency
+    // override — opening the side panel hid the theme wallpaper entirely.
+    const id = 'wallpaper-split-session'
+    useSettingsStore.setState({ locale: 'en' })
+    useTabStore.setState({ activeTabId: id, tabs: [{ sessionId: id, title: 'Main', type: 'session', status: 'idle' }] })
+    useSessionStore.setState({ sessions: [{ id, title: 'Main', messageCount: 1, createdAt: '', modifiedAt: '', projectPath: '/repo', workDir: '/repo', workDirExists: true }] })
+    useChatStore.setState({ sessions: { [id]: { ...createDefaultSessionState(), connectionState: 'connected', historyStatus: 'ready', historyHydrated: true, messages: [{ id: 'm', type: 'assistant_text', content: 'main', timestamp: 1 }] } } })
+    useWorkspaceStore.getState().setLayout(id, 'split')
+    render(<ActiveSession sessionId={id} />)
+    for (const surface of [screen.getByTestId('workbench-panel'), screen.getByTestId('active-session-chat-column')]) {
+      expect(surface).toHaveClass('v6c-main-canvas')
+      expect(surface.className).not.toContain('bg-[var(--color-surface)]')
+    }
+  })
+
   it('opens side chat through the workspace without replacing the main surface', () => {
     const id = 'side-question-session'
     useSettingsStore.setState({ locale: 'en' })

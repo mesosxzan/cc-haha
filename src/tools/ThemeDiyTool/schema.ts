@@ -117,12 +117,12 @@ export const themeDiyInputJSONSchema = {
     },
     visuals: {
       type: 'object',
-      description: 'Optional declarative visual layers: ambient/uploaded wallpaper, built-in Claude mascot artwork ("claude-fable" | "claude-opus" | "asset:<id>"), and chrome radius/glass feel. Pass null for a subfield with patch:true to clear that slot.',
+      description: 'Optional declarative visual layers: ambient/image/uploaded wallpaper, built-in mascot artwork ("claude-fable" | "claude-opus" | "blossom-dragon-mascot" | "moonlit-peaks-mascot" | "asset:<id>"), and chrome radius/glass feel. Pass null for a subfield with patch:true to clear that slot.',
       properties: {
         wallpaper: {
           type: ['object', 'null'],
           properties: {
-            source: { type: 'string', description: 'Built-in ambient preset ("starlight-study", "warm-atelier", "soft-blossom", "grid-blueprint") or uploaded asset ref ("asset:<id>").' },
+            source: { type: 'string', description: 'Built-in ambient preset ("starlight-study", "warm-atelier", "soft-blossom", "grid-blueprint"), built-in image wallpaper ("blossom-dragon-clouds", "moonlit-peaks"), or uploaded asset ref ("asset:<id>").' },
             scope: { type: 'string', enum: ['canvas', 'sidebar', 'both'] },
             opacity: { type: 'number', description: 'Layer opacity between 0.04 and 0.55.' },
             blur: { type: 'number', description: 'Image blur in px between 0 and 24.' },
@@ -133,7 +133,7 @@ export const themeDiyInputJSONSchema = {
         mascot: {
           type: ['object', 'null'],
           properties: {
-            assetId: { type: 'string', description: 'Built-in mascot id ("claude-fable" for Lady Claude, "claude-opus" for Claude Tea Party) or uploaded asset ref ("asset:<id>").' },
+            assetId: { type: 'string', description: 'Built-in mascot id ("claude-fable" for Lady Claude, "claude-opus" for Claude Tea Party, "blossom-dragon-mascot" for Blossom Dragon, "moonlit-peaks-mascot" for Moonlit Peaks Dragon) or uploaded asset ref ("asset:<id>").' },
             placement: { type: 'string', enum: ['hero', 'corner', 'both'] },
             opacity: { type: 'number', description: 'Corner companion opacity between 0.08 and 0.95 (hero stays crisp).' },
             scale: { type: 'string', enum: ['sm', 'md', 'lg'] },
