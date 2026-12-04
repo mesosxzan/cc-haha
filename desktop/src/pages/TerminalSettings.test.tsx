@@ -370,6 +370,22 @@ describe('TerminalSettings', () => {
     expect(panel).toContainElement(screen.getByTestId('settings-terminal-frame'))
   })
 
+  it('keeps the workspace terminal page ground wallpaper-transparent', async () => {
+    // Regression: the workspace root used a `bg-[var(--color-surface)]`
+    // utility, which outranks the components-layer `data-custom-wallpaper`
+    // transparency override — opening a terminal tab hid the theme wallpaper.
+    // The ink terminal panel keeps its own opaque ground; only the page
+    // ground around it must let the wall breathe through.
+    terminalMocks.available = true
+    const { container } = render(<TerminalSettings workspace />)
+    await waitFor(() => expect(terminalMocks.spawn).toHaveBeenCalled())
+    const root = container.firstElementChild!
+    expect(root).toHaveClass('v6c-main-canvas')
+    expect(root.className).not.toContain('bg-[var(--color-surface)]')
+    const toolbar = screen.getByTestId('settings-terminal-toolbar')
+    expect(toolbar.parentElement?.className).toContain('bg-[var(--color-terminal-bg)]')
+  })
+
   it('uses a flush workspace surface while keeping shell status and actions when docked', async () => {
     terminalMocks.available = true
     render(<TerminalSettings docked />)

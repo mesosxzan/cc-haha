@@ -2523,7 +2523,7 @@ body.sidebar-resizing * {
 :root {
   --chat-font-family: var(--font-body);
   --chat-font-size: 15px;
-  --chat-content-max-width: 800px;
+  --chat-content-max-width: clamp(800px, 70%, 1200px);
 }
 
 .chat-reading-text,
@@ -2546,14 +2546,17 @@ body.sidebar-resizing * {
   --code-viewer-font-size: calc(var(--chat-font-size) - 3px);
 }
 
+/* Running text reads a step above the surrounding chrome (1.1em of the chat
+   size, 16.5px at the default 15px); headings, code and tables keep their own
+   scale anchored to --chat-font-size. */
 .markdown-prose.chat-reading-markdown :is(p, li, blockquote) {
-  font-size: 1em;
+  font-size: 1.1em;
   line-height: 1.7;
 }
 
-/* Tables are reference material, not running text: a denser 13px grid. */
+/* Tables are reference material, not running text: a fixed 14px grid. */
 .markdown-prose.chat-reading-markdown table {
-  font-size: calc(var(--chat-font-size) - 2px);
+  font-size: 14px;
   line-height: 1.55;
 }
 
@@ -2600,7 +2603,7 @@ body.sidebar-resizing * {
   font-weight: 400;
 }
 .markdown-prose.chat-reading-markdown table code {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .markdown-prose {

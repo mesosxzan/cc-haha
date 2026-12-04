@@ -1445,6 +1445,7 @@ Row 9, all 8 cells: continuing from straight down, turning left through lower-le
   'settings.pets.builtin.huhu': 'A pencil-and-notepad planning robot that maps a way through complex tasks.',
   'settings.pets.builtin.bubu': 'A wrench-carrying repair robot with a knack for spotting and fixing cracks.',
   'settings.pets.builtin.huihui': 'A gear-carrying build robot that perks up whenever a new reply arrives.',
+  'settings.pets.builtin.kuikui': 'A lifelike Van Gogh bouquet of sunflowers, standing quietly at the corner while you wait.',
 
   // Desktop pet window
   'pet.window.noSessions': 'No active tasks',

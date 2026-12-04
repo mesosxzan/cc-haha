@@ -32,9 +32,25 @@ const originalModelEnv = Object.fromEntries(
   MODEL_ENV_KEYS.map((key) => [key, process.env[key]]),
 ) as Record<(typeof MODEL_ENV_KEYS)[number], string | undefined>
 
+// A machine running the desktop app exports these process credentials. They
+// flip localAccessTokenConfigured, which demotes tokenless loopback browser
+// origins to h5-browser and 403s the CORS/loopback fixtures below.
+const DESKTOP_TOKEN_ENV_KEYS = [
+  'CC_HAHA_LOCAL_ACCESS_TOKEN',
+  'CC_HAHA_PET_ACCESS_TOKEN',
+  'CC_HAHA_USAGE_WIDGET_ACCESS_TOKEN',
+] as const
+const originalDesktopTokenEnv = Object.fromEntries(
+  DESKTOP_TOKEN_ENV_KEYS.map((key) => [key, process.env[key]]),
+) as Record<(typeof DESKTOP_TOKEN_ENV_KEYS)[number], string | undefined>
+
 function restoreEnv() {
   for (const key of MODEL_ENV_KEYS) {
     if (originalModelEnv[key] !== undefined) process.env[key] = originalModelEnv[key]
+    else delete process.env[key]
+  }
+  for (const key of DESKTOP_TOKEN_ENV_KEYS) {
+    if (originalDesktopTokenEnv[key] !== undefined) process.env[key] = originalDesktopTokenEnv[key]
     else delete process.env[key]
   }
   if (originalConfigDir !== undefined) {
@@ -65,6 +81,7 @@ async function startTestServer() {
   process.env.CLAUDE_CLI_PATH = mockSdkCliPath
   process.env.CC_HAHA_DISABLE_TERMINAL_SHELL_ENV = '1'
   for (const key of MODEL_ENV_KEYS) delete process.env[key]
+  for (const key of DESKTOP_TOKEN_ENV_KEYS) delete process.env[key]
 
   // Create required directories
   await fs.mkdir(path.join(tmpDir, 'projects'), { recursive: true })

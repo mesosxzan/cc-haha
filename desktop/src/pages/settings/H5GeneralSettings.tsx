@@ -130,20 +130,18 @@ export function H5GeneralSettings() {
           },
         })}
         <SettingsBlock className="px-4 pb-4 pt-1">
+          {/* No groundFilter: the desktop gallery always lists every built-in
+              skin (both grounds under follow-system), and applyBuiltinSkin /
+              selectCustomTheme pick the right slot from each skin's ground.
+              Filtering by the current theme hid the other ground's skins. */}
           <CustomThemeGallery
             preferWindow={false}
-            groundFilter={followSystemTheme ? (isDarkTheme(theme) ? 'dark' : 'light') : undefined}
             selectedThemeId={
               followSystemTheme
                 ? (isDarkTheme(theme) ? customThemeState.darkCustomThemeId : customThemeState.lightCustomThemeId)
                 : customThemeState.activeCustomThemeId
             }
-            onSelect={(themeId) =>
-              void selectCustomTheme(
-                themeId,
-                followSystemTheme ? (isDarkTheme(theme) ? 'dark' : 'light') : 'active',
-              )
-            }
+            onSelect={(themeId) => void selectCustomTheme(themeId)}
           />
         </SettingsBlock>
         {select<Locale>(t('settings.general.languageTitle'), { value: settings.locale, options: languages, onChange: settings.setLocale })}

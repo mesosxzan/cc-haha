@@ -34,7 +34,7 @@ describe('ThemeVisualBackdrop built-in image wallpapers', () => {
     }
   })
 
-  it.each(['blossom-dragon-clouds', 'moonlit-peaks'] as const)('renders %s as an image layer without any asset fetch', (source) => {
+  it.each(['blossom-dragon-clouds', 'moonlit-peaks', 'starry-sunflower-night'] as const)('renders %s as an image layer without any asset fetch', (source) => {
     paintVisuals({ wallpaper: { source, scope: 'both', opacity: 0.4, blur: 1 } })
     render(<ThemeVisualBackdrop surface="canvas" />)
     const layer = screen.getByTestId('theme-wallpaper-image-canvas')

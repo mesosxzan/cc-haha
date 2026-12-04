@@ -589,7 +589,7 @@ export function TerminalSettings({
       docked
         ? 'flex h-full min-h-0 flex-col overflow-hidden bg-[var(--color-surface-container-lowest)]'
         : workspace
-          ? 'flex h-full min-h-0 flex-col overflow-hidden bg-[var(--color-surface)] px-5 py-4'
+          ? 'v6c-main-canvas flex h-full min-h-0 flex-col overflow-hidden px-5 py-4'
           : settingsPage
             // Settings.tsx owns the page frame (width, gutters); this is just the column.
             ? 'flex min-w-0 flex-col'

@@ -8,10 +8,12 @@ export type ChatAppearance = {
 }
 
 /**
- * Porcelain reading defaults: 15px conversation text on an 800px measure.
- * Only defaults changed — the stored shape is the same v1 record, so a value a
- * user already saved (including the old 14px default written by the migration)
- * is kept as theirs.
+ * Porcelain reading defaults: 15px conversation text on a measure that scales
+ * with the window (800px floor, 70% of the column, 1200px cap) so a fullscreen
+ * canvas keeps ~15% gutters instead of a fixed 800px column adrift in empty
+ * space. Only defaults changed — the stored shape is the same v1 record, so a
+ * value a user already saved (including the old 14px default written by the
+ * migration) is kept as theirs.
  */
 export const DEFAULT_CHAT_APPEARANCE: ChatAppearance = { font: 'system', fontSize: 15, width: 'standard' }
 export type AppearanceStorage = Pick<Storage, 'getItem' | 'setItem'>
@@ -22,7 +24,7 @@ const FONT_STACKS: Record<ChatAppearance['font'], string> = {
   serif: 'Georgia, "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", SimSun, serif',
   mono: '"JetBrains Mono", ui-monospace, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace',
 }
-const WIDTHS = { standard: '800px', wide: '1200px', full: '100%' }
+const WIDTHS = { standard: 'clamp(800px, 70%, 1200px)', wide: '1200px', full: '100%' }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

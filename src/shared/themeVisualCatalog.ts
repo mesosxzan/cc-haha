@@ -52,7 +52,7 @@ export type CustomThemeVisuals = {
 }
 
 export type BuiltinThemeMascotMeta = {
-  id: 'claude-fable' | 'claude-opus' | 'blossom-dragon-mascot' | 'moonlit-peaks-mascot'
+  id: 'claude-fable' | 'claude-opus' | 'blossom-dragon-mascot' | 'moonlit-peaks-mascot' | 'starry-sunflower-mascot'
   name: string
   nameEn: string
   recommendedGround: 'light' | 'dark'
@@ -61,7 +61,7 @@ export type BuiltinThemeMascotMeta = {
 }
 
 export type BuiltinThemeWallpaperMeta = {
-  id: 'starlight-study' | 'warm-atelier' | 'soft-blossom' | 'grid-blueprint' | 'blossom-dragon-clouds' | 'moonlit-peaks'
+  id: 'starlight-study' | 'warm-atelier' | 'soft-blossom' | 'grid-blueprint' | 'blossom-dragon-clouds' | 'moonlit-peaks' | 'starry-sunflower-night'
   name: string
   nameEn: string
   recommendedGround: 'light' | 'dark'
@@ -100,6 +100,14 @@ export const BUILTIN_THEME_MASCOTS: readonly BuiltinThemeMascotMeta[] = [
     recommendedGround: 'dark',
     accentHint: '#C4523A',
     description: '月白青玉色调的 Q 版灵龙立绘，绝配夜山月白等墨蓝山水暗色皮肤。',
+  },
+  {
+    id: 'starry-sunflower-mascot',
+    name: '星夜葵花',
+    nameEn: 'Starry Sunflower',
+    recommendedGround: 'dark',
+    accentHint: '#F0BE4A',
+    description: '普鲁士蓝星夜里厚涂笔触的向日葵立绘，金黄花瓣与旋卷星空，绝配星夜葵语等梵高式暗色皮肤。',
   },
 ] as const
 
@@ -145,6 +153,13 @@ export const BUILTIN_THEME_WALLPAPERS: readonly BuiltinThemeWallpaperMeta[] = [
     nameEn: 'Moonlit Peaks',
     recommendedGround: 'dark',
     description: '墨蓝夜山与月白雾气的山水插画壁纸，绝配夜山月白暗色皮肤。',
+  },
+  {
+    id: 'starry-sunflower-night',
+    name: '星夜葵语笔触',
+    nameEn: 'Starry Sunflower Night',
+    recommendedGround: 'dark',
+    description: '后印象派旋卷星空与向日葵金黄笔触的插画壁纸，绝配星夜葵语暗色皮肤。',
   },
 ] as const
 

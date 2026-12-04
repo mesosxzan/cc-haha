@@ -228,6 +228,22 @@ describe('desktop theme tokens', () => {
     expect(gutter(`${base}:has(> li:nth-child(100))`)).toMatch(/padding-inline-start: max\(1\.25rem, 5ch\)/)
   })
 
+  it('sizes chat markdown tables and their inline code at a fixed 14px', () => {
+    const match = normalizedCss.match(/\.markdown-prose\.chat-reading-markdown table \{([^}]*)\}/)
+    expect(match?.[1]).toContain('font-size: 14px;')
+    const codeMatch = normalizedCss.match(/\.markdown-prose\.chat-reading-markdown table code \{([^}]*)\}/)
+    expect(codeMatch?.[1]).toContain('font-size: 14px;')
+  })
+
+  it('reads chat running text a step above the chrome at 1.1em', () => {
+    // The reply's paragraphs, list items and quotes used to sit at 1em — the
+    // same size as tool rows around them. Running text now reads at 1.1em of
+    // --chat-font-size while headings, code and tables keep their own scale.
+    const match = normalizedCss.match(/\.markdown-prose\.chat-reading-markdown :is\(p, li, blockquote\) \{([^}]*)\}/)
+    expect(match?.[1]).toContain('font-size: 1.1em;')
+    expect(match?.[1]).toContain('line-height: 1.7;')
+  })
+
   it('sizes the usage page display numerals from the pane, not the window', () => {
     const usageCss = getCssBetween('.token-usage-root {', '.activity-heat-swatch {')
 

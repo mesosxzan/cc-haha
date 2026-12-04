@@ -213,6 +213,56 @@ function isLocalDesktopOrNavigationOrigin(
   return isLoopbackBrowserOrigin(origin)
 }
 
+/**
+ * The web shell this server itself serves (`http://127.0.0.1:<port>/`) is a
+ * first-party local client even when the desktop process token is configured:
+ * its API calls carry `Sec-Fetch-Site: same-origin` plus an Origin equal to the
+ * request target, both loopback. A page served by *another* loopback process
+ * (dev server, unrelated local app) is `cross-site`/`same-site` instead, so it
+ * keeps needing a credential. Without this branch the self-hosted loopback UI
+ * was classified `h5-browser` and locked behind "Missing H5 access token"
+ * while the same page over a LAN IP worked with a paired token.
+ */
+function isSameOriginLoopbackBrowser(
+  request: Request,
+  url: URL,
+  clientAddress: string,
+  origin: string | null,
+): boolean {
+  // WebSocket handshakes carry no Fetch Metadata, but the browser-set Origin
+  // is the initiating page's true origin and cannot be forged cross-site. For
+  // an upgrade request, a same-origin Origin is equivalent evidence; without
+  // one (curl, adapters) the ordinary no-Origin loopback path below applies.
+  const isWebSocketUpgrade = request.headers.get('Upgrade')?.toLowerCase() === 'websocket'
+  if (isWebSocketUpgrade) {
+    if (!origin) return false
+  } else if (request.headers.get('Sec-Fetch-Site') !== 'same-origin') {
+    return false
+  }
+  if (!isLoopbackHost(clientAddress) || !isLoopbackHost(url.hostname)) return false
+  // Filesystem subresources stay on the Referer-scoped asset boundary above;
+  // broad same-origin trust must not widen preview/local-file access.
+  if (filesystemCapabilityScope(url.pathname)) return false
+  // A document served under /preview-fs/ or /local-file/ is user workspace
+  // content, not the app shell. Its same-origin API calls keep needing a
+  // credential so previewed pages cannot ride the shell's loopback trust.
+  const referer = request.headers.get('Referer')
+  if (referer) {
+    try {
+      const refererUrl = new URL(referer)
+      if (refererUrl.origin === url.origin && filesystemCapabilityScope(refererUrl.pathname)) return false
+    } catch {
+      // An unparsable Referer carries no filesystem scope; keep evaluating.
+    }
+  }
+  if (!origin) return true
+  try {
+    return new URL(origin).origin === url.origin
+  } catch {
+    return false
+  }
+}
+
 function hasProxyTraceHeaders(headers: Headers): boolean {
   return PROXY_TRACE_HEADERS.some((header) => headers.has(header))
 }
@@ -250,6 +300,8 @@ function isLocalTrustedRequest(
   const clientAddress = context.clientAddress
   if (!clientAddress) return false
   if (hasProxyTraceHeaders(request.headers)) return false
+
+  if (isSameOriginLoopbackBrowser(request, url, clientAddress, origin)) return true
 
   return isLoopbackHost(clientAddress) &&
     isLoopbackHost(url.hostname) &&

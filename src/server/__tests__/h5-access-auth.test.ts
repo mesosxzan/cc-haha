@@ -32,6 +32,7 @@ let originalServerAuthRequired: string | undefined
 let originalLocalAccessToken: string | undefined
 let originalTrustedRendererOrigin: string | undefined
 let originalPetAccessToken: string | undefined
+let originalUsageWidgetAccessToken: string | undefined
 let originalServerPort = 3456
 let originalCwdState = ''
 let originalOriginalCwd = ''
@@ -238,6 +239,7 @@ beforeEach(async () => {
   originalTrustedRendererOrigin = process.env.CC_HAHA_TRUSTED_RENDERER_ORIGIN
   delete process.env.CC_HAHA_TRUSTED_RENDERER_ORIGIN
   originalPetAccessToken = process.env.CC_HAHA_PET_ACCESS_TOKEN
+  originalUsageWidgetAccessToken = process.env.CC_HAHA_USAGE_WIDGET_ACCESS_TOKEN
   originalServerPort = ProviderService.getServerPort()
   process.env.CLAUDE_CONFIG_DIR = tmpDir
   const h5DistDir = path.join(tmpDir, 'dist')
@@ -245,6 +247,10 @@ beforeEach(async () => {
   delete process.env.ANTHROPIC_API_KEY
   delete process.env.CC_HAHA_LOCAL_ACCESS_TOKEN
   delete process.env.CC_HAHA_PET_ACCESS_TOKEN
+  // A developer machine running the desktop app exports this token; leaving
+  // it set flips localAccessTokenConfigured and demotes loopback browser
+  // origins, breaking tests that assume an unmanaged server.
+  delete process.env.CC_HAHA_USAGE_WIDGET_ACCESS_TOKEN
   await fs.mkdir(path.join(h5DistDir, 'assets'), { recursive: true })
   await fs.writeFile(
     path.join(h5DistDir, 'index.html'),
@@ -279,6 +285,8 @@ afterEach(async () => {
   else process.env.CC_HAHA_TRUSTED_RENDERER_ORIGIN = originalTrustedRendererOrigin
   if (originalPetAccessToken === undefined) delete process.env.CC_HAHA_PET_ACCESS_TOKEN
   else process.env.CC_HAHA_PET_ACCESS_TOKEN = originalPetAccessToken
+  if (originalUsageWidgetAccessToken === undefined) delete process.env.CC_HAHA_USAGE_WIDGET_ACCESS_TOKEN
+  else process.env.CC_HAHA_USAGE_WIDGET_ACCESS_TOKEN = originalUsageWidgetAccessToken
 
   await fs.rm(tmpDir, {
     recursive: true,
@@ -514,6 +522,86 @@ describe('remote H5 auth and CORS integration', () => {
       },
     })
     expect(desktopResponse.status).toBe(200)
+  })
+
+  test('keeps the self-hosted loopback web shell usable when desktop local auth is configured', async () => {
+    // Regression: opening http://127.0.0.1:<port>/ in a browser while the
+    // desktop app was running failed with "Missing H5 access token" — the
+    // shell's own same-origin API calls were demoted to h5-browser just
+    // because a process token existed. LAN access with a paired token worked,
+    // loopback did not.
+    process.env.CC_HAHA_LOCAL_ACCESS_TOKEN = 'desktop-local-secret'
+    await restartRemoteServer()
+
+    const shellHeaders = {
+      Origin: baseUrl,
+      Referer: `${baseUrl}/`,
+      'Sec-Fetch-Site': 'same-origin',
+      'Sec-Fetch-Mode': 'cors',
+      'Sec-Fetch-Dest': 'empty',
+    }
+    const statusResponse = await fetch(`${baseUrl}/api/status`, { headers: shellHeaders })
+    expect(statusResponse.status).toBe(200)
+    await expect(statusResponse.json()).resolves.toMatchObject({ status: 'ok' })
+
+    // The H5-disabled gate must not block the shell either.
+    const sessionsResponse = await fetch(`${baseUrl}/api/sessions`, { headers: shellHeaders })
+    expect(sessionsResponse.status).toBe(200)
+
+    // A page from another loopback process stays rejected without a credential.
+    const foreignLoopback = await fetch(`${baseUrl}/api/status`, {
+      headers: { ...shellHeaders, Origin: 'http://127.0.0.1:59999', 'Sec-Fetch-Site': 'cross-site' },
+    })
+    expect(foreignLoopback.status).toBe(403)
+
+    // The control plane still requires the process credential from the shell.
+    const controlPlane = await fetch(`${baseUrl}/api/h5-access`, { headers: shellHeaders })
+    expect(controlPlane.status).toBe(403)
+  })
+
+  test('accepts the self-hosted shell WebSocket upgrade when desktop local auth is configured', async () => {
+    // Browser WS handshakes send Origin but no Fetch Metadata. The terminal
+    // and chat sockets must not close with 1006 just because a process token
+    // exists; a foreign Origin on the same upgrade stays rejected.
+    process.env.CC_HAHA_LOCAL_ACCESS_TOKEN = 'desktop-local-secret'
+    await restartRemoteServer()
+
+    const handshakeHeaders = {
+      'Sec-WebSocket-Version': '13',
+      'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+    }
+    const upgrade = await fetch(`${baseUrl}/ws/h5-shell-ws-test`, {
+      headers: { ...makeUpgradeHeaders(baseUrl), ...handshakeHeaders },
+    })
+    expect(upgrade.status).toBe(101)
+
+    const foreignUpgrade = await fetch(`${baseUrl}/ws/h5-shell-ws-test`, {
+      headers: { ...makeUpgradeHeaders('http://127.0.0.1:59999'), ...handshakeHeaders },
+    })
+    expect(foreignUpgrade.status).toBe(403)
+  })
+
+  test('keeps the self-hosted loopback web shell usable when H5 access is enabled', async () => {
+    process.env.CC_HAHA_LOCAL_ACCESS_TOKEN = 'desktop-local-secret'
+    await enableH5Access()
+    await restartRemoteServer()
+
+    const shellHeaders = {
+      Origin: baseUrl,
+      Referer: `${baseUrl}/`,
+      'Sec-Fetch-Site': 'same-origin',
+      'Sec-Fetch-Mode': 'cors',
+      'Sec-Fetch-Dest': 'empty',
+    }
+    const statusResponse = await fetch(`${baseUrl}/api/status`, { headers: shellHeaders })
+    expect(statusResponse.status).toBe(200)
+
+    // Remote browsers still need the H5 token for the same route (CORS
+    // rejects the unlisted origin before the token check).
+    const phoneResponse = await fetch(`${baseUrl}/api/status`, {
+      headers: { Origin: PHONE_ORIGIN },
+    })
+    expect(phoneResponse.status).toBe(403)
   })
 
   test('still requires the desktop process token for the H5 control plane', async () => {

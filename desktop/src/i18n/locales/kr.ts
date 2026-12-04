@@ -1448,6 +1448,7 @@ export const kr: Record<TranslationKey, string> = {
   'settings.pets.builtin.huhu': '연필과 노트로 복잡한 작업의 길을 그려 주는 계획 로봇입니다.',
   'settings.pets.builtin.bubu': '렌치를 들고 문제를 찾아 고치는 데 능한 수리 로봇입니다.',
   'settings.pets.builtin.huihui': '기어를 품고 새 답변이 오면 활기를 띠는 빌드 로봇입니다.',
+  'settings.pets.builtin.kuikui': '반 고흐의 붓끝에서 나온 사실적인 해바라기 다발. 책상 한켠에서 조용히 답장을 기다립니다.',
 
   // Desktop pet window
   'pet.window.noSessions': '진행 중인 작업이 없습니다',

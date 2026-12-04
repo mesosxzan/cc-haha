@@ -13,6 +13,7 @@ export type BuiltinThemeSkinId =
   | 'claude-opus-tea-party'
   | 'blossom-longyun'
   | 'ye-shan-yue-bai'
+  | 'starry-sunflower'
 
 export type BuiltinThemeSkinPreset = {
   id: BuiltinThemeSkinId
@@ -273,6 +274,73 @@ export const BUILTIN_THEME_SKINS: readonly BuiltinThemeSkinPreset[] = [
       chrome: {
         radiusStyle: 'sharp',
         surfaceOpacity: 0.88,
+      },
+    },
+  },
+  {
+    id: 'starry-sunflower',
+    name: '星夜葵语',
+    nameEn: 'Starry Sunflower',
+    description: '普鲁士蓝夜空为底，向日葵金作点，后印象派笔触壁纸与厚涂葵花立绘。',
+    descriptionEn: 'Prussian-blue night sky with sunflower-gold accents, post-impressionist brushstroke wallpaper & an impasto sunflower mascot',
+    baseGround: 'dark',
+    windowBackground: '#091B30',
+    tokens: {
+      '--cc-bg': '#091B30',
+      '--cc-paper': '#0B1F37',
+      '--cc-s0': '#05101E',
+      '--cc-s1': '#0E253C',
+      '--cc-s2': '#142E4A',
+      '--cc-user-msg': '#122A43',
+      '--cc-bd': '#17324B',
+      '--cc-bd2': '#1E3E5A',
+      '--cc-bd-strong': '#4D6B89',
+      '--cc-t1': '#F3EDDF',
+      '--cc-t2': '#A8BACB',
+      '--cc-t3': '#74899D',
+      '--cc-ac': '#F0BE4A',
+      '--v6c-send-fill': '#E8B34A',
+      '--v6c-send-fg': '#10263A',
+      '--cc-code': '#0B1F36',
+      '--color-code-keyword': '#E9B44C',
+      '--color-code-string': '#8CBE9E',
+      '--color-code-comment': '#6E86A0',
+      '--color-code-function': '#7FB3DC',
+      '--color-code-number': '#E0895C',
+      '--color-code-type': '#C39BD3',
+    },
+    terminalTokens: {
+      '--color-terminal-bg': '#0B1F36',
+      '--color-terminal-fg': '#F3EDDF',
+      '--color-terminal-cursor': '#F0BE4A',
+    },
+    swatch: {
+      sidebar: '#05101E',
+      background: '#091B30',
+      surface: '#0E253C',
+      border: '#17324B',
+      borderStrong: '#1E3E5A',
+      text: '#F3EDDF',
+      mutedText: '#74899D',
+      accent: '#F0BE4A',
+    },
+    visuals: {
+      wallpaper: {
+        source: 'starry-sunflower-night',
+        scope: 'both',
+        opacity: 0.18,
+        blur: 3,
+        position: 'center',
+      },
+      mascot: {
+        assetId: 'starry-sunflower-mascot',
+        placement: 'both',
+        opacity: 0.42,
+        scale: 'lg',
+      },
+      chrome: {
+        radiusStyle: 'balanced',
+        surfaceOpacity: 0.93,
       },
     },
   },

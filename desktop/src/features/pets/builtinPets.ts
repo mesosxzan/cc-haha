@@ -6,6 +6,8 @@ import dadaSpritesheet from '../../assets/pets/dada-code/spritesheet.webp'
 import huhuSpritesheet from '../../assets/pets/huhu-plan/spritesheet.webp'
 import bubuSpritesheet from '../../assets/pets/bubu-fix/spritesheet.webp'
 import huihuiSpritesheet from '../../assets/pets/huihui-build/spritesheet.webp'
+import kuikuiImage from '../../assets/agent-mascots/agent-mascot-sunflower.png'
+import kuikuiSpritesheet from '../../assets/pets/van-gogh-sunflower/spritesheet.webp'
 import type { BuiltinPet } from './types'
 
 export const BUILTIN_PETS = [
@@ -52,6 +54,17 @@ export const BUILTIN_PETS = [
     spriteVersionNumber: 2,
     spritesheetUrl: huihuiSpritesheet,
     accent: '#9b8cff',
+  },
+  {
+    source: 'builtin',
+    id: 'van-gogh-sunflower',
+    displayName: '葵束 Sunflowers',
+    description: '梵高笔下一束写实的向日葵，安静地立在桌角陪你等回复。',
+    descriptionKey: 'settings.pets.builtin.kuikui',
+    imageUrl: kuikuiImage,
+    spriteVersionNumber: 2,
+    spritesheetUrl: kuikuiSpritesheet,
+    accent: '#e8b34a',
   },
 ] as const satisfies readonly BuiltinPet[]
 

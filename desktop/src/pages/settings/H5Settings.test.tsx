@@ -286,13 +286,39 @@ it('renders a clean desktop page header and autohide scroller without modal-clos
   expect(screen.getByTestId('h5-settings-scroll').className).toContain('scrollbar-autohide')
 })
 
-it('keeps H5Settings and its subpages on opaque paper surfaces', async () => {
+it('keeps H5Settings and its subpages wallpaper-transparent through v6c-main-canvas', async () => {
+  // Regression: both surfaces used `bg-[var(--color-surface)]` utilities,
+  // which outrank the components-layer `data-custom-wallpaper` transparency
+  // override — the browser/web settings page hid the theme wallpaper.
   render(<H5Settings />)
-  expect(screen.getByTestId('h5-settings-scroll')).toHaveClass('bg-[var(--color-surface)]')
-  expect(screen.getByTestId('h5-settings-scroll')).not.toHaveClass('bg-transparent')
+  const scroll = screen.getByTestId('h5-settings-scroll')
+  expect(scroll).toHaveClass('v6c-main-canvas')
+  expect(scroll.className).not.toContain('bg-[var(--color-surface)]')
   fireEvent.click(screen.getByTestId('h5-settings-providers'))
-  expect(await screen.findByTestId('h5-settings-subpage')).toHaveClass('bg-[var(--color-surface)]')
-  expect(screen.getByTestId('h5-settings-subpage')).not.toHaveClass('bg-transparent')
+  const subpage = await screen.findByTestId('h5-settings-subpage')
+  expect(subpage).toHaveClass('v6c-main-canvas')
+  expect(subpage.className).not.toContain('bg-[var(--color-surface)]')
+})
+
+it('lists built-in skins of both grounds on the browser even while following the system appearance', async () => {
+  // Regression: groundFilter followed the current theme, so follow-system +
+  // dark hid the light skins (e.g. Blossom Dragon Clouds) that the desktop
+  // gallery always shows. The web list must match the desktop list.
+  useUIStore.setState({ activeSettingsTab: 'general', theme: 'dark', followSystemTheme: true })
+  render(<H5Settings />)
+  const grid = screen.getByTestId('builtin-claude-skins-grid')
+  expect(await within(grid).findByTestId('builtin-theme-card-blossom-longyun')).toBeInTheDocument()
+  expect(within(grid).getByTestId('builtin-theme-card-starry-sunflower')).toBeInTheDocument()
+  expect(within(grid).getAllByTestId(/^builtin-theme-card-/)).toHaveLength(5)
+})
+
+it('routes a saved skin picked under follow-system to its own ground slot, not the current theme', async () => {
+  useUIStore.setState({ activeSettingsTab: 'general', theme: 'dark', followSystemTheme: true })
+  render(<H5Settings />)
+  const card = await screen.findByTestId('custom-theme-card-fixture-skin')
+  fireEvent.click(within(card).getByRole('button', { name: 'Fixture Skin' }))
+  await waitFor(() => expect(themesApi.setActive).toHaveBeenCalledWith({ customThemeId: 'fixture-skin', scope: 'light', clearPreview: true }))
+  expect(useUIStore.getState().followSystemTheme).toBe(true)
 })
 
 it('supports Follow the system appearance in H5GeneralSettings without writing connected computer settings', () => {

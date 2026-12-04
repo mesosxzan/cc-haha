@@ -112,7 +112,7 @@ export function H5Settings({ hideSubpageBackBar = false }: Props = {}) {
     return (
       <div
         data-testid="h5-settings-subpage"
-        className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--color-surface)]"
+        className="v6c-main-canvas flex min-h-0 min-w-0 flex-1 flex-col"
       >
         {showSubpageBackBar && (
           <div
@@ -155,7 +155,7 @@ export function H5Settings({ hideSubpageBackBar = false }: Props = {}) {
   return (
     <div
       data-testid="h5-settings-scroll"
-      className="scrollbar-autohide min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-[var(--color-surface)] px-4 py-5 md:px-8 md:pb-10 md:pt-5"
+      className="v6c-main-canvas scrollbar-autohide min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 md:px-8 md:pb-10 md:pt-5"
     >
       <div className="mx-auto w-full max-w-[960px]">
         <header

@@ -1307,6 +1307,18 @@ describe('Content-only pages render without errors', () => {
     expect(container.innerHTML).toContain('Scheduled tasks')
   })
 
+  it('ScheduledTasks keeps its page ground wallpaper-transparent through v6c-main-canvas', async () => {
+    // Regression: the scroll root used `bg-[var(--color-surface)]`, an opaque
+    // utilities-layer fill that outranks the components-layer
+    // `data-custom-wallpaper` transparency override — a custom theme wallpaper
+    // vanished behind the scheduled tasks page.
+    const { container } = render(<ScheduledTasks />)
+    await screen.findByText('Scheduled tasks')
+    const root = container.firstElementChild as HTMLElement
+    expect(root).toHaveClass('v6c-main-canvas')
+    expect(root.className).not.toContain('bg-[var(--color-surface)]')
+  })
+
   it('ScheduledTasks reports a failed load instead of showing the empty state', async () => {
     const fetchTasks = vi.fn().mockResolvedValue(undefined)
     useTaskStore.setState({ tasks: [], isLoading: false, error: 'tasks unreachable', fetchTasks })

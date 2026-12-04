@@ -92,14 +92,14 @@ describe('Settings section navigation', () => {
       .closest('[data-testid="settings-navigation"]')
 
     // This rail is what sits directly under the Settings tab, and the tab is
-    // filled with paper precisely so its bottom edge runs unbroken into the
-    // view it opens onto. The rail used to be
+    // filled with the same canvas precisely so its bottom edge runs unbroken
+    // into the view it opens onto. The rail used to be
     // `--color-surface-container-low`, which resolves to the same value as the
-    // strip's trough — making Settings the one tab in the app whose paper met
-    // a different colour at its own bottom edge, a white card stranded on a
-    // grey panel. Paper plus the rule, the way the workbench and the diff
-    // split already do it.
-    expect(rail?.className).toContain('bg-[var(--color-surface)]')
+    // strip's trough — a white card stranded on a grey panel. It now shares
+    // `v6c-main-canvas` with the page (paper by default, wallpaper-transparent
+    // when a custom wall is active), the way the workbench and the diff split
+    // already do it.
+    expect(rail?.className).toContain('v6c-main-canvas')
     expect(rail?.className).not.toContain('bg-[var(--color-surface-container-low)]')
     // The rule is what separates the rail from the section beside it now, so
     // it is load-bearing rather than trim.
@@ -179,14 +179,18 @@ describe('Settings section navigation', () => {
     expect(useUIStore.getState().activeSettingsTab).toBe('providers')
   })
 
-  it('renders inline Settings on opaque paper surfaces for both the root container and navigation rail', () => {
+  it('keeps the settings root and navigation rail wallpaper-transparent through v6c-main-canvas', () => {
+    // Regression: both surfaces used `bg-[var(--color-surface)]` utilities,
+    // which outrank the components-layer `data-custom-wallpaper` transparency
+    // override — opening Settings hid the theme wallpaper entirely.
     render(<Settings />)
     const root = screen.getByTestId('desktop-settings-root')
     const rail = screen.getByTestId('settings-navigation')
-    expect(root).toHaveClass('bg-[var(--color-surface)]')
-    expect(root).not.toHaveClass('bg-transparent')
-    expect(rail).toHaveClass('bg-[var(--color-surface)]', 'border-r')
-    expect(rail).not.toHaveClass('bg-transparent')
+    for (const surface of [root, rail]) {
+      expect(surface).toHaveClass('v6c-main-canvas')
+      expect(surface.className).not.toContain('bg-[var(--color-surface)]')
+    }
+    expect(rail).toHaveClass('border-r')
   })
 
   it('marks only the active navigation item with the V6C active bar and raised glass highlight', () => {

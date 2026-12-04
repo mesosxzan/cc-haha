@@ -21,11 +21,14 @@ describe('chat appearance preferences', () => {
     expect(font).not.toContain('SimSun')
   })
 
-  it('defaults to 15px text on the 800px standard measure without rewriting saved values', () => {
+  it('defaults to 15px text on an adaptive standard measure without rewriting saved values', () => {
     expect(DEFAULT_CHAT_APPEARANCE).toEqual({ font: 'system', fontSize: 15, width: 'standard' })
     expect(normalizeChatAppearance({}).fontSize).toBe(15)
+    // The standard measure scales with the window (800px floor, 70% of the
+    // column, 1200px cap) so fullscreen gutters stay proportional instead of
+    // leaving a fixed 800px column adrift in empty space.
     expect(getChatAppearanceStyle(DEFAULT_CHAT_APPEARANCE)).toMatchObject({
-      '--chat-font-size': '15px', '--chat-content-max-width': '800px',
+      '--chat-font-size': '15px', '--chat-content-max-width': 'clamp(800px, 70%, 1200px)',
     })
     // A v1 record saved under the old default keeps its explicit size; only the
     // `standard` width it names now resolves to the new measure.

@@ -38,7 +38,7 @@ describe('customThemeStore built-in skin presets', () => {
     useCustomThemeStore.setState(useCustomThemeStore.getInitialState(), true)
   })
 
-  it.each(['blossom-longyun', 'ye-shan-yue-bai'] as const)('previews %s with its bundled visuals and terminal tokens', async (id) => {
+  it.each(['blossom-longyun', 'ye-shan-yue-bai', 'starry-sunflower'] as const)('previews %s with its bundled visuals and terminal tokens', async (id) => {
     const preset = getBuiltinThemeSkin(id)!
     const previewSpy = vi.spyOn(themesApi, 'preview').mockResolvedValue({
       draft: themeFromPreset(id),
@@ -59,7 +59,7 @@ describe('customThemeStore built-in skin presets', () => {
     })
   })
 
-  it.each(['blossom-longyun', 'ye-shan-yue-bai'] as const)('applies %s by creating it with terminal tokens intact', async (id) => {
+  it.each(['blossom-longyun', 'ye-shan-yue-bai', 'starry-sunflower'] as const)('applies %s by creating it with terminal tokens intact', async (id) => {
     const preset = getBuiltinThemeSkin(id)!
     const createSpy = vi.spyOn(themesApi, 'createTheme').mockResolvedValue({
       theme: themeFromPreset(id),
@@ -88,5 +88,14 @@ describe('customThemeStore built-in skin presets', () => {
     // WCAG-adjusted tokens, not the original draft values.
     expect(blossom.tokens['--cc-t3']).toBe('#6B504B')
     expect(moonlit.tokens['--cc-ac']).toBe('#C4523A')
+  })
+
+  it('ships the starry sunflower preset with image-backed built-in visuals', () => {
+    const sunflower = getBuiltinThemeSkin('starry-sunflower')!
+    expect(BUILTIN_THEME_SKINS.map((s) => s.id)).toContain('starry-sunflower')
+    expect(sunflower.baseGround).toBe('dark')
+    expect(sunflower.visuals.wallpaper?.source).toBe('starry-sunflower-night')
+    expect(sunflower.visuals.mascot?.assetId).toBe('starry-sunflower-mascot')
+    expect(sunflower.terminalTokens?.['--color-terminal-bg']).toBe('#0B1F36')
   })
 })

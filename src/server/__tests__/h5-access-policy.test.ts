@@ -131,6 +131,112 @@ describe('h5AccessPolicy', () => {
     }
   })
 
+  test('trusts the self-hosted loopback web shell same-origin requests despite a configured process token', () => {
+    // Regression: browsing http://127.0.0.1:<port>/ (the bundle this server
+    // serves) hit "Missing H5 access token" while the desktop app was running,
+    // because any Origin-bearing loopback page was demoted to h5-browser once
+    // a process token existed. The shell's own same-origin calls must stay
+    // local-trusted; a page from another loopback process must not.
+    const desktopContext = {
+      clientAddress: '127.0.0.1',
+      localAccessTokenConfigured: true,
+      localAccessAuthorized: false,
+    }
+    for (const pathname of ['/api/status', '/api/sessions', '/proxy/openai/v1/chat/completions', '/ws/session-1']) {
+      for (const origin of ['http://127.0.0.1:3456', undefined]) {
+        const request = req(`http://127.0.0.1:3456${pathname}`, {
+          headers: {
+            'Sec-Fetch-Site': 'same-origin',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Dest': 'empty',
+            ...(origin ? { Origin: origin } : {}),
+          },
+        })
+        const url = new URL(request.url)
+        expect(classifyH5Request(request, url, desktopContext)).toBe('local-trusted')
+        expect(shouldRequireH5Token({ request, url, h5Enabled: true, context: desktopContext })).toBe(false)
+        expect(shouldBlockDisabledH5Access({
+          request,
+          url,
+          h5Enabled: false,
+          explicitAuthRequired: false,
+          context: desktopContext,
+        })).toBe(false)
+      }
+    }
+
+    // A different loopback port is a different origin even when Fetch Metadata
+    // claims same-origin, and a non-loopback target or peer never qualifies.
+    for (const { requestUrl, origin, clientAddress } of [
+      { requestUrl: 'http://127.0.0.1:3456/api/status', origin: 'http://127.0.0.1:9999', clientAddress: '127.0.0.1' },
+      { requestUrl: 'http://127.0.0.1:3456/api/status', origin: 'http://localhost:3456', clientAddress: '127.0.0.1' },
+      { requestUrl: 'http://192.168.0.20:3456/api/status', origin: 'http://192.168.0.20:3456', clientAddress: '127.0.0.1' },
+      { requestUrl: 'http://127.0.0.1:3456/api/status', origin: 'http://127.0.0.1:3456', clientAddress: '192.168.0.44' },
+    ]) {
+      const request = req(requestUrl, {
+        headers: { Origin: origin, 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors' },
+      })
+      expect(classifyH5Request(request, new URL(request.url), { ...desktopContext, clientAddress })).toBe('h5-browser')
+    }
+
+    // Proxy trace headers still defeat the same-origin claim.
+    const traced = req('http://127.0.0.1:3456/api/status', {
+      headers: {
+        Origin: 'http://127.0.0.1:3456',
+        'Sec-Fetch-Site': 'same-origin',
+        'X-Forwarded-For': '203.0.113.9',
+      },
+    })
+    expect(classifyH5Request(traced, new URL(traced.url), desktopContext)).toBe('h5-browser')
+
+    // The control plane keeps requiring the process credential even for the
+    // self-hosted shell: a local page must not publish sessions to the network.
+    expect(requiresLocalAccessCredential('/api/h5-access/enable', desktopContext)).toBe(true)
+    expect(requiresLocalAccessCredential('/api/settings/session-cleanup', desktopContext)).toBe(true)
+  })
+
+  test('trusts the self-hosted shell WebSocket upgrade despite a configured process token', () => {
+    // WebSocket handshakes carry no Fetch Metadata; the browser-set Origin is
+    // the initiating page's true origin. Without this branch the shell's
+    // /ws/terminal and /ws/<session> sockets closed with 1006 while HTTP worked.
+    const desktopContext = {
+      clientAddress: '127.0.0.1',
+      localAccessTokenConfigured: true,
+      localAccessAuthorized: false,
+    }
+    for (const pathname of ['/ws/session-1', '/ws/terminal/session-1']) {
+      const request = req(`http://127.0.0.1:3456${pathname}`, {
+        headers: {
+          Origin: 'http://127.0.0.1:3456',
+          Upgrade: 'websocket',
+          Connection: 'Upgrade',
+        },
+      })
+      const url = new URL(request.url)
+      expect(classifyH5Request(request, url, desktopContext)).toBe('local-trusted')
+      expect(shouldRequireH5Token({ request, url, h5Enabled: true, context: desktopContext })).toBe(false)
+      expect(shouldBlockDisabledH5Access({
+        request,
+        url,
+        h5Enabled: false,
+        explicitAuthRequired: false,
+        context: desktopContext,
+      })).toBe(false)
+    }
+
+    // A cross-origin page cannot forge the WS Origin, and a non-loopback peer
+    // or proxied trace never qualifies either.
+    for (const { headers, clientAddress } of [
+      { headers: { Origin: 'http://127.0.0.1:9999', Upgrade: 'websocket' }, clientAddress: '127.0.0.1' },
+      { headers: { Origin: 'https://evil.example', Upgrade: 'websocket' }, clientAddress: '127.0.0.1' },
+      { headers: { Origin: 'http://127.0.0.1:3456', Upgrade: 'websocket' }, clientAddress: '192.168.0.44' },
+      { headers: { Origin: 'http://127.0.0.1:3456', Upgrade: 'websocket', 'X-Forwarded-For': '203.0.113.9' }, clientAddress: '127.0.0.1' },
+    ]) {
+      const request = req('http://127.0.0.1:3456/ws/session-1', { headers })
+      expect(classifyH5Request(request, new URL(request.url), { ...desktopContext, clientAddress })).toBe('h5-browser')
+    }
+  })
+
   test('keeps loopback browser origins usable for tokenless local development servers', () => {
     const request = req('http://127.0.0.1:3456/api/status', {
       headers: { Origin: 'http://localhost:5173' },

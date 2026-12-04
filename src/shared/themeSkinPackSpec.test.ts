@@ -80,6 +80,7 @@ describe('themeSkinPackSpec & themeVisualCatalog', () => {
       'claude-opus-tea-party',
       'blossom-longyun',
       'ye-shan-yue-bai',
+      'starry-sunflower',
     ])
     for (const skin of BUILTIN_THEME_SKINS) {
       const validation = validateThemeInput({

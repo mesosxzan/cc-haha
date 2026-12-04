@@ -1444,6 +1444,7 @@ export const zh: Record<TranslationKey, string> = {
   'settings.pets.builtin.huhu': '拿着铅笔和计划本的路线机器人，复杂任务也能找到出口。',
   'settings.pets.builtin.bubu': '举着修补扳手的小机器人，最擅长发现并修好裂缝。',
   'settings.pets.builtin.huihui': '抱着构建齿轮的小机器人，新回复一到就精神满满。',
+  'settings.pets.builtin.kuikui': '梵高笔下一束写实的向日葵，安静地立在桌角陪你等回复。',
 
   // Desktop pet window
   'pet.window.noSessions': '暂无进行中的任务',
