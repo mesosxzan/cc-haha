@@ -413,11 +413,11 @@ describe('chatStore user message budget', () => {
     type: 'image' as const,
     name,
     mimeType: 'image/png',
-    data: `data:image/png;base64,${'A'.repeat(9 * 1024 * 1024)}`,
+    data: `data:image/png;base64,${'A'.repeat(13 * 1024 * 1024)}`,
   })
 
   it.each(['idle', 'thinking'] as const)('retains a queued image after editing makes its frame oversized while %s', (chatState) => {
-    const attachments = [{ type: 'image' as const, name: 'shot.png', data: `data:image/png;base64,${'A'.repeat(16 * 1024 * 1024 - 512)}` }]
+    const attachments = [{ type: 'image' as const, name: 'shot.png', data: `data:image/png;base64,${'A'.repeat(50 * 1024 * 1024 - 512)}` }]
     const id = useChatStore.getState().queueUserMessage(TEST_SESSION_ID, { content: 'a', displayContent: 'a', attachments })
     useChatStore.getState().updateQueuedUserMessage(TEST_SESSION_ID, id, 'new prompt '.repeat(256))
     useChatStore.setState((state) => ({ sessions: { ...state.sessions, [TEST_SESSION_ID]: { ...state.sessions[TEST_SESSION_ID]!, chatState } } }))
@@ -433,13 +433,13 @@ describe('chatStore user message budget', () => {
   })
 
   it('refuses a frame over the server budget with a visible error instead of losing the turn', () => {
-    // Two 4K screenshots pasted as bitmaps are ~13 MB of base64 each. The
-    // server closes the socket (1009) for a frame over 16 MiB and the client
+    // Four 4K screenshots pasted as bitmaps are ~13 MB of base64 each. The
+    // server closes the socket (1009) for a frame over 50 MiB and the client
     // only reconnected, so the message disappeared without a trace.
     const sent = useChatStore.getState().sendMessage(
       TEST_SESSION_ID,
       'what is wrong here',
-      [pastedScreenshot('one.png'), pastedScreenshot('two.png')],
+      ['one.png', 'two.png', 'three.png', 'four.png'].map(pastedScreenshot),
     )
 
     expect(sent).toBe(false)
@@ -449,7 +449,7 @@ describe('chatStore user message budget', () => {
     expect(session.messages).toEqual([
       expect.objectContaining({ type: 'error', code: 'MESSAGE_TOO_LARGE' }),
     ])
-    expect((session.messages[0] as { message: string }).message).toContain('over the 16 MB limit')
+    expect((session.messages[0] as { message: string }).message).toContain('over the 50 MB limit')
   })
 
   it('sends a frame under the budget unchanged', () => {

@@ -12,6 +12,11 @@ import { handleSettingsApi } from '../api/settings.js'
 import { handleModelsApi } from '../api/models.js'
 import { handleStatusApi, resetUsage, addUsage } from '../api/status.js'
 import { getRuntimeSettings } from '../ws/handler.js'
+import {
+  DEFAULT_CLIENT_MESSAGE_MAX_BYTES,
+  __resetClientMessageLimitForTests,
+  getClientMessageMaxBytes,
+} from '../ws/clientMessageLimitConfig.js'
 import { ProviderService } from '../services/providerService.js'
 import { clearDeepSeekAccountModelCatalogCache } from '../../services/deepseekAuth/modelCatalog.js'
 import { hahaOAuthService } from '../services/hahaOAuthService.js'
@@ -512,7 +517,7 @@ describe('Settings API', () => {
 
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body).toEqual({ agentTeamsEnabled: true, leanModeEnabled: false, autoUpdateEnabled: true, maxConcurrentSubagents: null })
+    expect(body).toEqual({ agentTeamsEnabled: true, leanModeEnabled: false, autoUpdateEnabled: true, maxConcurrentSubagents: null, maxMessageSizeMb: null })
   })
 
   it('读取旧设置为不限，并通过 API 保存数量和恢复不限', async () => {
@@ -537,6 +542,35 @@ describe('Settings API', () => {
 
   it.each([0, -1, 1.5, '3', false, {}, Number.MAX_SAFE_INTEGER + 1])('API 拒绝非法并发上限 %j 且不改写设置', async value => {
     const put = makeRequest('PUT', '/api/settings/user', { maxConcurrentSubagents: value })
+    expect((await handleSettingsApi(put.req, put.url, put.segments)).status).toBe(400)
+    expect(await new SettingsService().getUserSettings()).toEqual({})
+  })
+
+  it('旧设置缺消息上限读作默认，通过 API 保存 1–64 并恢复默认', async () => {
+    const settingsPath = path.join(tmpDir, 'settings.json')
+    const legacy = { env: { KEEP_ME: 'unchanged' }, futureSetting: { keep: true } }
+    const original = JSON.stringify(legacy)
+    await fs.writeFile(settingsPath, original)
+    const initial = makeRequest('GET', '/api/settings/user')
+    const response = await handleSettingsApi(initial.req, initial.url, initial.segments)
+    expect(await response.json()).toMatchObject({ maxMessageSizeMb: null, ...legacy })
+    expect(await fs.readFile(settingsPath, 'utf-8')).toBe(original)
+
+    for (const limit of [1, 64, 4, null]) {
+      const put = makeRequest('PUT', '/api/settings/user', { maxMessageSizeMb: limit })
+      expect((await handleSettingsApi(put.req, put.url, put.segments)).status).toBe(200)
+      // The PUT refreshes the synchronous WS budget cache from disk.
+      expect(getClientMessageMaxBytes()).toBe(limit === null ? DEFAULT_CLIENT_MESSAGE_MAX_BYTES : limit * 1024 * 1024)
+      const get = makeRequest('GET', '/api/settings/user')
+      const saved = await handleSettingsApi(get.req, get.url, get.segments)
+      expect(await saved.json()).toMatchObject({ maxMessageSizeMb: limit, ...legacy })
+      expect(JSON.parse(await fs.readFile(settingsPath, 'utf-8'))).toEqual({ ...legacy, maxMessageSizeMb: limit })
+    }
+    __resetClientMessageLimitForTests()
+  })
+
+  it.each([0, -1, 1.5, 65, '8', false, {}])('API 拒绝非法消息上限 %j 且不改写设置', async value => {
+    const put = makeRequest('PUT', '/api/settings/user', { maxMessageSizeMb: value })
     expect((await handleSettingsApi(put.req, put.url, put.segments)).status).toBe(400)
     expect(await new SettingsService().getUserSettings()).toEqual({})
   })

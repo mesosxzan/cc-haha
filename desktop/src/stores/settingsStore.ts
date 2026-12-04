@@ -7,6 +7,7 @@ import { tracesApi } from '../api/traces'
 import { DEFAULT_TERMINAL_FONT_SIZE, normalizeTerminalFontSize } from '../lib/terminalTheme'
 import {
   isMaxConcurrentSubagents,
+  isMaxMessageSizeMb,
   type AppMode,
   type AppModeConfig,
   type ChatSendBehavior,
@@ -28,6 +29,7 @@ import {
 } from '../types/settings'
 import type { TraceCaptureSettings } from '../types/trace'
 import { getDesktopHost } from '../lib/desktopHost'
+import { USER_MESSAGE_MAX_BYTES } from '../lib/userMessageBudget'
 import type { Locale } from '../i18n'
 import {
   APP_ZOOM_CONTROL_STEP,
@@ -50,6 +52,13 @@ import {
   LOCALE_STORAGE_KEY,
   subscribeLocaleChanges,
 } from '../i18n/locale'
+
+/** Effective renderer frame budget: null keeps the built-in 50MB default. */
+export function selectMessageLimitBytes(state: { maxMessageSizeMb: number | null }): number {
+  return state.maxMessageSizeMb === null
+    ? USER_MESSAGE_MAX_BYTES
+    : state.maxMessageSizeMb * 1024 * 1024
+}
 
 export const UI_ZOOM_MIN = MIN_APP_ZOOM
 export const UI_ZOOM_MAX = MAX_APP_ZOOM
@@ -75,6 +84,7 @@ type SettingsStore = {
   includeCyberRiskInstruction: boolean
   agentTeamsEnabled: boolean
   maxConcurrentSubagents: number | null
+  maxMessageSizeMb: number | null
   autoDreamEnabled: boolean
   autoQuestion: AutoQuestionSettings
   autoModeOptInAccepted: boolean
@@ -128,6 +138,7 @@ type SettingsStore = {
   setIncludeCyberRiskInstruction: (included: boolean) => Promise<void>
   setAgentTeamsEnabled: (enabled: boolean) => Promise<void>
   setMaxConcurrentSubagents: (value: number | null) => Promise<void>
+  setMaxMessageSizeMb: (value: number | null) => Promise<void>
   setAutoDreamEnabled: (enabled: boolean) => Promise<void>
   setAutoQuestion: (settings: AutoQuestionSettings) => Promise<void>
   acceptAutoModeOptIn: () => Promise<void>
@@ -250,6 +261,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   includeCyberRiskInstruction: true,
   agentTeamsEnabled: true,
   maxConcurrentSubagents: null,
+  maxMessageSizeMb: null,
   autoDreamEnabled: false,
   autoQuestion: DEFAULT_AUTO_QUESTION_SETTINGS,
   autoModeOptInAccepted: false,
@@ -373,6 +385,10 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         // 读取时升级：旧设置或非法值归一为不限，不改写用户 JSON。
         maxConcurrentSubagents: isMaxConcurrentSubagents(userSettings.maxConcurrentSubagents)
           ? userSettings.maxConcurrentSubagents
+          : null,
+        // 读取时升级：旧设置或非法值归一为内置默认（null = 50MB），不改写用户 JSON。
+        maxMessageSizeMb: isMaxMessageSizeMb(userSettings.maxMessageSizeMb)
+          ? userSettings.maxMessageSizeMb ?? null
           : null,
         autoDreamEnabled: userSettings.autoDreamEnabled === true,
         autoQuestion: normalizeAutoQuestionSettings(userSettings.autoQuestion),
@@ -575,6 +591,20 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       await settingsApi.updateUser({ maxConcurrentSubagents: value })
     } catch (error) {
       set({ maxConcurrentSubagents: previous })
+      throw error
+    }
+  },
+
+  setMaxMessageSizeMb: async (value) => {
+    if (!isMaxMessageSizeMb(value)) {
+      throw new Error('Message size limit must be null or an integer between 1 and 64 (MB)')
+    }
+    const previous = get().maxMessageSizeMb
+    set({ maxMessageSizeMb: value })
+    try {
+      await settingsApi.updateUser({ maxMessageSizeMb: value })
+    } catch (error) {
+      set({ maxMessageSizeMb: previous })
       throw error
     }
   },
@@ -956,7 +986,8 @@ function isSyntheticReadDefault(key: string, value: unknown): boolean {
     (key === 'leanModeEnabled' && value === false) ||
     (key === 'autoUpdateEnabled' && value === true) ||
     (key === 'agentTeamsEnabled' && value === true) ||
-    (key === 'maxConcurrentSubagents' && value === null)
+    (key === 'maxConcurrentSubagents' && value === null) ||
+    (key === 'maxMessageSizeMb' && value === null)
   )
 }
 

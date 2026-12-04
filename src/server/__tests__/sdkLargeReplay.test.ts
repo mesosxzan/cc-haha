@@ -1,6 +1,15 @@
-import { expect, spyOn, test } from 'bun:test'
+import { afterEach, expect, spyOn, test } from 'bun:test'
 import { handleWebSocket, type WebSocketData } from '../ws/handler.js'
 import { conversationService } from '../services/conversationService.js'
+import {
+  DEFAULT_CLIENT_MESSAGE_MAX_BYTES,
+  __resetClientMessageLimitForTests,
+  __setClientMessageMaxBytesForTests,
+} from '../ws/clientMessageLimitConfig.js'
+
+afterEach(() => {
+  __resetClientMessageLimitForTests()
+})
 
 test('large image replay reaches the SDK consumer intact before the terminal result', async () => {
   const received: string[] = []
@@ -48,14 +57,32 @@ test('renderer messages retain the smaller input budget and learn why the socket
     data: { sessionId: 'fixture', channel: 'client', sdkToken: null, clientKind: 'full', connectedAt: 0, serverPort: 1, serverHost: '127.0.0.1' },
     send: (payload: string) => { events.push(`send:${payload}`); return 0 },
     close: (code, reason) => { events.push(`close:${code}:${reason}`) },
-  }, Buffer.alloc(16 * 1024 * 1024 + 1, 32))
+  }, Buffer.alloc(DEFAULT_CLIENT_MESSAGE_MAX_BYTES + 1, 32))
   expect(events).toEqual([
     `send:${JSON.stringify({
       type: 'error',
-      message: 'Message exceeds the 16 MiB limit. Attach large images as files instead of pasting them.',
+      message: 'Message exceeds the 50 MiB limit. Attach large images as files instead of pasting them.',
       code: 'CLIENT_MESSAGE_TOO_LARGE',
     })}`,
-    'close:1009:Client message exceeds 16 MiB',
+    'close:1009:Client message exceeds 50 MiB',
+  ])
+})
+
+test('a configured renderer budget shrinks the accepted frame and the error names the new limit', () => {
+  __setClientMessageMaxBytesForTests(1 * 1024 * 1024)
+  const events: string[] = []
+  handleWebSocket.message({
+    data: { sessionId: 'fixture', channel: 'client', sdkToken: null, clientKind: 'full', connectedAt: 0, serverPort: 1, serverHost: '127.0.0.1' },
+    send: (payload: string) => { events.push(`send:${payload}`); return 0 },
+    close: (code, reason) => { events.push(`close:${code}:${reason}`) },
+  }, Buffer.alloc(2 * 1024 * 1024, 32))
+  expect(events).toEqual([
+    `send:${JSON.stringify({
+      type: 'error',
+      message: 'Message exceeds the 1 MiB limit. Attach large images as files instead of pasting them.',
+      code: 'CLIENT_MESSAGE_TOO_LARGE',
+    })}`,
+    'close:1009:Client message exceeds 1 MiB',
   ])
 })
 
@@ -76,7 +103,7 @@ test('an oversized renderer frame receives its error over the socket before the 
       socket.onmessage = event => { events.push(`error:${JSON.parse(String(event.data)).code}`) }
       socket.onclose = event => { events.push(`close:${event.code}`); resolve() }
     })
-    socket.send(Buffer.alloc(16 * 1024 * 1024 + 1, 32))
+    socket.send(Buffer.alloc(DEFAULT_CLIENT_MESSAGE_MAX_BYTES + 1, 32))
     await closed
     expect(events).toEqual(['error:CLIENT_MESSAGE_TOO_LARGE', 'close:1009'])
   } finally {

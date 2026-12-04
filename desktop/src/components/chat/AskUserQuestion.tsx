@@ -26,6 +26,7 @@ import {
 import { isDesktopRuntime } from '../../lib/desktopRuntime'
 import { formatBytes } from '../../lib/formatBytes'
 import { checkUserMessageBudget } from '../../lib/userMessageBudget'
+import { useSettingsStore, selectMessageLimitBytes } from '../../stores/settingsStore'
 import type { AttachmentRef, ClientMessage } from '../../types/chat'
 import { AttachmentGallery, type AttachmentPreview } from './AttachmentGallery'
 import { PendingDecisionMarker } from './PendingDecisionMarker'
@@ -570,7 +571,7 @@ export function AskUserQuestion({
     .join('\n')
 
   const enforcePayloadBudget = (message: ClientMessage): boolean => {
-    const budget = checkUserMessageBudget(message)
+    const budget = checkUserMessageBudget(message, selectMessageLimitBytes(useSettingsStore.getState()))
     if (budget.ok) return true
     // Surface via toast (z-index above mobile sheets and visible on team-member
     // tabs where `requestSessionId` points at the lead session).

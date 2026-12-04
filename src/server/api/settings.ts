@@ -12,6 +12,7 @@
  */
 
 import { getCcHahaFallbackKeys, SettingsService } from '../services/settingsService.js'
+import { refreshClientMessageLimit } from '../ws/clientMessageLimitConfig.js'
 import { ApiError, errorResponse } from '../middleware/errorHandler.js'
 import { ensureDesktopCliLauncherInstalled } from '../services/desktopCliLauncherService.js'
 import { conversationService } from '../services/conversationService.js'
@@ -110,6 +111,7 @@ async function handleUserSettings(req: Request): Promise<Response> {
       autoUpdateEnabled: await settingsService.getAutoUpdateEnabled(userSettings),
       agentTeamsEnabled: await settingsService.getAgentTeamsEnabled(),
       maxConcurrentSubagents: await settingsService.getMaxConcurrentSubagents(userSettings),
+      maxMessageSizeMb: await settingsService.getMaxMessageSizeMb(userSettings),
     })
   }
 
@@ -123,6 +125,9 @@ async function handleUserSettings(req: Request): Promise<Response> {
     }
     if (Object.prototype.hasOwnProperty.call(body, 'nextPromptSuggestionsEnabled')) {
       await conversationService.refreshPromptSuggestionsSetting()
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'maxMessageSizeMb')) {
+      await refreshClientMessageLimit()
     }
     return Response.json({ ok: true })
   }

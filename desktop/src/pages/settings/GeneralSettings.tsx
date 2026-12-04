@@ -32,7 +32,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { SelectField } from '@/components/ui/SelectField'
 import { PermissionModeSelector } from '../../components/controls/PermissionModeSelector'
 import { ReasoningEffortPopover } from '../../components/controls/ReasoningEffortPopover'
-import { isDarkThemeMode, isLightThemeMode, isMaxConcurrentSubagents } from '../../types/settings'
+import { isDarkThemeMode, isLightThemeMode, isMaxConcurrentSubagents, isMaxMessageSizeMb } from '../../types/settings'
 import type { ThemeMode, NetworkProxyMode, WebSearchMode, AppMode, ChatSendBehavior, OutputStyleSource, ReasoningEffortLevel } from '../../types/settings'
 import type { Locale } from '../../i18n'
 import { useSessionStore } from '../../stores/sessionStore'
@@ -109,6 +109,8 @@ export function GeneralSettings() {
     setAgentTeamsEnabled,
     maxConcurrentSubagents,
     setMaxConcurrentSubagents,
+    maxMessageSizeMb,
+    setMaxMessageSizeMb,
     permissionMode,
     setPermissionMode,
     autoDreamEnabled,
@@ -189,6 +191,9 @@ export function GeneralSettings() {
   const [subagentLimitInput, setSubagentLimitInput] = useState(String(maxConcurrentSubagents ?? ''))
   const [subagentLimitSaving, setSubagentLimitSaving] = useState(false)
   const [subagentLimitError, setSubagentLimitError] = useState<string | null>(null)
+  const [messageSizeInput, setMessageSizeInput] = useState(String(maxMessageSizeMb ?? ''))
+  const [messageSizeSaving, setMessageSizeSaving] = useState(false)
+  const [messageSizeError, setMessageSizeError] = useState<string | null>(null)
   const [modeSwitchConfirmOpen, setModeSwitchConfirmOpen] = useState(false)
   const [pendingMode, setPendingMode] = useState<AppMode | null>(null)
   const [pendingPortableDir, setPendingPortableDir] = useState<string | null>(null)
@@ -264,6 +269,28 @@ export function GeneralSettings() {
   useEffect(() => {
     setSubagentLimitInput(String(maxConcurrentSubagents ?? ''))
   }, [maxConcurrentSubagents])
+
+  useEffect(() => {
+    setMessageSizeInput(String(maxMessageSizeMb ?? ''))
+  }, [maxMessageSizeMb])
+
+  async function handleMessageSizeSave() {
+    const input = messageSizeInput.trim()
+    const value = input === '' ? null : Number(input)
+    if ((input !== '' && !/^\d+$/.test(input)) || !isMaxMessageSizeMb(value)) {
+      setMessageSizeError(t('settings.general.messageSizeLimitInvalid'))
+      return
+    }
+    setMessageSizeSaving(true)
+    setMessageSizeError(null)
+    try {
+      await setMaxMessageSizeMb(value)
+    } catch {
+      setMessageSizeError(t('settings.general.messageSizeLimitSaveFailed'))
+    } finally {
+      setMessageSizeSaving(false)
+    }
+  }
 
   async function handleSubagentLimitSave() {
     const input = subagentLimitInput.trim()
@@ -1091,6 +1118,44 @@ export function GeneralSettings() {
               onChange={(value) => void setChatSendBehavior(value)}
               items={CHAT_SEND_BEHAVIORS.map(({ value, label }) => ({ value, label }))}
             />
+          </SettingsRow>
+          <SettingsRow
+            title={t('settings.general.messageSizeLimitTitle')}
+            description={t('settings.general.messageSizeLimitDescription')}
+            data-testid="message-size-limit-setting"
+            footer={(
+              <p className="text-xs leading-[1.5] text-[var(--color-text-tertiary)]">
+                {t('settings.general.messageSizeLimitHint')}
+              </p>
+            )}
+          >
+            <Input
+              type="text"
+              inputMode="numeric"
+              size="md"
+              containerClassName="w-[180px]"
+              aria-label={t('settings.general.messageSizeLimitTitle')}
+              placeholder={t('settings.general.messageSizeLimitDefault')}
+              value={messageSizeInput}
+              disabled={messageSizeSaving}
+              error={messageSizeError ?? undefined}
+              data-testid="message-size-limit-input"
+              onChange={(event) => {
+                // Keep the invalid draft for save-time validation, so a number
+                // input cannot silently turn "abc" into the default.
+                setMessageSizeInput(event.target.value)
+                setMessageSizeError(null)
+              }}
+            />
+            <Button
+              variant="secondary"
+              size="base"
+              disabled={messageSizeSaving}
+              data-testid="message-size-limit-save"
+              onClick={() => void handleMessageSizeSave()}
+            >
+              {t('common.save')}
+            </Button>
           </SettingsRow>
           {/* The touch composer has no Tab key and never asks for suggestions. */}
           {!isTouchH5Document() && (

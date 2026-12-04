@@ -176,6 +176,13 @@ export class SettingsService {
     return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
   }
 
+  /** 旧设置缺少消息上限时按内置默认（50MB）读取；null 同样表示默认。 */
+  async getMaxMessageSizeMb(settings?: Record<string, unknown>): Promise<number | null> {
+    const user = settings ?? await this.getUserSettings()
+    const value = user.maxMessageSizeMb
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 64 ? value : null
+  }
+
   /** Desktop composer next-prompt suggestions; opt-in because each turn costs an extra request. */
   async getNextPromptSuggestionsEnabled(): Promise<boolean> {
     return (await this.getUserSettings()).nextPromptSuggestionsEnabled === true
@@ -291,6 +298,12 @@ export class SettingsService {
       const value = settings.maxConcurrentSubagents
       if (value !== null && !(typeof value === 'number' && Number.isSafeInteger(value) && value > 0)) {
         throw ApiError.badRequest('maxConcurrentSubagents must be null or a positive safe integer')
+      }
+    }
+    if (Object.hasOwn(settings, 'maxMessageSizeMb')) {
+      const value = settings.maxMessageSizeMb
+      if (value !== null && !(typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 64)) {
+        throw ApiError.badRequest('maxMessageSizeMb must be null or an integer between 1 and 64')
       }
     }
     if (Object.hasOwn(settings, 'maxOutputTokensEscalationMode')) {

@@ -25,7 +25,7 @@ import { useChatStore } from '../stores/chatStore'
 import { usePluginStore } from '../stores/pluginStore'
 import { useProviderStore } from '../stores/providerStore'
 import { useSessionRuntimeStore, DRAFT_RUNTIME_SELECTION_KEY } from '../stores/sessionRuntimeStore'
-import { useSettingsStore } from '../stores/settingsStore'
+import { useSettingsStore, selectMessageLimitBytes } from '../stores/settingsStore'
 import { useUIStore } from '../stores/uiStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { SETTINGS_TAB_ID, useTabStore } from '../stores/tabStore'
@@ -1064,7 +1064,10 @@ export function EmptySession({ initialWorkDir = '', visible = true, draftRevisio
     // socket, and the client would only reconnect: the first turn, with its
     // pasted screenshots inlined as data URLs, would vanish without a trace.
     // Checked before the draft becomes a session, so the draft stays as it is.
-    const budget = checkUserMessageBudget({ type: 'user_message', content: contentForModel, attachments: attachmentPayload })
+    const budget = checkUserMessageBudget(
+      { type: 'user_message', content: contentForModel, attachments: attachmentPayload },
+      selectMessageLimitBytes(useSettingsStore.getState()),
+    )
     if (!budget.ok) {
       addToast({
         type: 'error',

@@ -71,7 +71,7 @@ describe('useUserMessageEditResend session and recovery boundaries', () => {
   afterEach(() => { vi.restoreAllMocks() })
 
   it('keeps an oversized edit and its history before any rewind', async () => {
-    const oversized = { ...draft, text: 'x'.repeat(16 * 1024 * 1024) }
+    const oversized = { ...draft, text: 'x'.repeat(51 * 1024 * 1024) }
     const { result } = setup()
     act(() => result.current.editActionByMessageId.get('shared-user')!.onStart())
     await act(async () => result.current.editActionByMessageId.get('shared-user')!.onSubmit(oversized))
@@ -330,7 +330,7 @@ describe('useUserMessageEditResend unconfirmed prompt', () => {
   it('keeps the unconfirmed bubble and editor when the edited frame is too large', async () => {
     const { result } = setupUnconfirmed()
     act(() => result.current.editActionByMessageId.get('lost')!.onStart())
-    await act(async () => result.current.editActionByMessageId.get('lost')!.onSubmit({ ...draft, text: 'x'.repeat(16 * 1024 * 1024) }))
+    await act(async () => result.current.editActionByMessageId.get('lost')!.onSubmit({ ...draft, text: 'x'.repeat(51 * 1024 * 1024) }))
 
     expect(useChatStore.getState().sendMessage).not.toHaveBeenCalled()
     expect(useChatStore.getState().sessions['session-a']!.messages).toEqual(unconfirmedMessages)

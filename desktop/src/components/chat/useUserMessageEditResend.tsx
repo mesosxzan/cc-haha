@@ -5,6 +5,7 @@ import type { TranslationKey } from '../../i18n/locales/en'
 import { useChatStore } from '../../stores/chatStore'
 import { useUIStore } from '../../stores/uiStore'
 import { checkUserMessageBudget } from '@/lib/userMessageBudget'
+import { useSettingsStore, selectMessageLimitBytes } from '../../stores/settingsStore'
 import { formatBytes } from '@/lib/formatBytes'
 import type { UIMessage } from '../../types/chat'
 import { describeRewindResult, getApiErrorMessage, rewindToTurnCheckpoint } from './turnRewind'
@@ -238,7 +239,7 @@ export function useUserMessageEditResend({
     const budget = checkUserMessageBudget({
       type: 'user_message', content: payload.content, attachments: payload.attachments,
       ...(payload.options.sessionReferences?.length ? { sessionReferences: payload.options.sessionReferences } : {}),
-    })
+    }, selectMessageLimitBytes(useSettingsStore.getState()))
     if (!budget.ok) {
       useUIStore.getState().addToast({
         type: 'error',

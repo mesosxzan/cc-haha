@@ -13,8 +13,8 @@ export type ApiRequestContext = {
 // `nextPromptSuggestionsEnabled` is readable so a remote desktop-class browser,
 // which asks for suggestions on its session socket, also renders them; turning
 // on the extra per-turn request stays a desktop-only decision.
-const READ_SETTINGS = ['agentTeamsEnabled', 'alwaysThinkingEnabled', 'workflowKeywordTriggerEnabled', 'nextPromptSuggestionsEnabled', 'autoDreamEnabled', 'skipAutoPermissionPrompt', 'chatSendBehavior', 'outputStyle', 'skipWebFetchPreflight', 'language', 'maxOutputTokensEscalationMode']
-const WRITE_SETTINGS = new Set(['language', 'chatSendBehavior', 'alwaysThinkingEnabled', 'workflowKeywordTriggerEnabled', 'outputStyle', 'autoQuestion'])
+const READ_SETTINGS = ['agentTeamsEnabled', 'alwaysThinkingEnabled', 'workflowKeywordTriggerEnabled', 'nextPromptSuggestionsEnabled', 'autoDreamEnabled', 'skipAutoPermissionPrompt', 'chatSendBehavior', 'outputStyle', 'skipWebFetchPreflight', 'language', 'maxOutputTokensEscalationMode', 'maxMessageSizeMb']
+const WRITE_SETTINGS = new Set(['language', 'chatSendBehavior', 'alwaysThinkingEnabled', 'workflowKeywordTriggerEnabled', 'outputStyle', 'autoQuestion', 'maxMessageSizeMb'])
 const REMOTE_BROWSER_USE_WRITE_KEYS = new Set(['enabled', 'preferredTarget', 'consentAcceptedAt'])
 const REMOTE_BROWSER_USE_TARGETS = new Set(['auto', 'workspace', 'chrome'])
 const REMOTE_BROWSER_USE_PUBLIC_KEYS = ['enabled', 'preferredTarget', 'consentAcceptedAt', 'updatedAt'] as const
@@ -139,6 +139,8 @@ export function validateRemoteSettingsPatch(input: Record<string, unknown>): boo
     if (key === 'language') return typeof value === 'string' && value.length <= 80
     if (key === 'outputStyle') return typeof value === 'string' && ['default', 'Explanatory', 'Learning'].includes(value)
     if (key === 'chatSendBehavior') return value === 'enter' || value === 'modifierEnter'
+    if (key === 'maxMessageSizeMb') return value === null ||
+      (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 64)
     if (key === 'autoQuestion') return value !== null && typeof value === 'object' &&
       !Array.isArray(value) && Object.keys(value).length === 2 &&
       Object.keys(value).every((field) => field === 'enabled' || field === 'timeoutMinutes') &&

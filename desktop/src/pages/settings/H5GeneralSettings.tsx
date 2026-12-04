@@ -10,7 +10,8 @@ import { SettingsBlock, SettingsGroup, SettingsRow, SettingsSection, SettingsSwi
 import { Button } from '@/components/ui/Button'
 import { SelectField, type SelectFieldProps } from '@/components/ui/SelectField'
 import type { ChatSendBehavior, ThemeMode, UserSettings, EffortLevel } from '@/types/settings'
-import { isDarkTheme } from '@/types/settings'
+import { isDarkTheme, isMaxMessageSizeMb } from '@/types/settings'
+import { Input } from '@/components/ui/Input'
 import { CustomThemeGallery } from '@/features/themeDiy/CustomThemeGallery'
 import { SettingsHelpTopic } from './SettingsHelpTopic'
 
@@ -34,6 +35,21 @@ export function H5GeneralSettings() {
   }, [customThemesLoaded, loadCustomThemes])
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [messageSizeInput, setMessageSizeInput] = useState(String(settings.maxMessageSizeMb ?? ''))
+  const [messageSizeError, setMessageSizeError] = useState<string | null>(null)
+  useEffect(() => {
+    setMessageSizeInput(String(settings.maxMessageSizeMb ?? ''))
+  }, [settings.maxMessageSizeMb])
+  const saveMessageSize = async () => {
+    const input = messageSizeInput.trim()
+    const value = input === '' ? null : Number(input)
+    if ((input !== '' && !/^\d+$/.test(input)) || !isMaxMessageSizeMb(value)) {
+      setMessageSizeError(t('settings.general.messageSizeLimitInvalid'))
+      return
+    }
+    setMessageSizeError(null)
+    await save({ maxMessageSizeMb: value })
+  }
   const save = async (patch: Partial<UserSettings>) => {
     setBusy(true)
     setFailed(false)
@@ -139,6 +155,37 @@ export function H5GeneralSettings() {
         {select(t('settings.general.outputStyleTitle'), { disabled: busy, value: settings.outputStyle || 'default', options: styles, onChange: (outputStyle) => void save({ outputStyle }) })}
         {select<EffortLevel>(t('h5Settings.effort'), { disabled: busy || !effortOptions.length, value: selectedEffort, options: effortOptions.map((value) => ({ value, label: effortLabels[value] })), onChange: (value) => void effort(value) })}
         {select<ChatSendBehavior>(t('h5Settings.sendBehavior'), { disabled: busy, value: settings.chatSendBehavior, options: [{ value: 'enter', label: t('h5Settings.enter') }, { value: 'modifierEnter', label: t('h5Settings.modifierEnter') }], onChange: (chatSendBehavior) => void save({ chatSendBehavior }) })}
+        <SettingsRow
+          title={t('settings.general.messageSizeLimitTitle')}
+          description={t('settings.general.messageSizeLimitHint')}
+          data-testid="message-size-limit-setting"
+        >
+          <Input
+            type="text"
+            inputMode="numeric"
+            size="md"
+            containerClassName="w-[140px]"
+            aria-label={t('settings.general.messageSizeLimitTitle')}
+            placeholder={t('settings.general.messageSizeLimitDefault')}
+            value={messageSizeInput}
+            disabled={busy}
+            error={messageSizeError ?? undefined}
+            data-testid="message-size-limit-input"
+            onChange={(event) => {
+              setMessageSizeInput(event.target.value)
+              setMessageSizeError(null)
+            }}
+          />
+          <Button
+            variant="secondary"
+            size="base"
+            disabled={busy}
+            data-testid="message-size-limit-save"
+            onClick={() => void saveMessageSize()}
+          >
+            {t('common.save')}
+          </Button>
+        </SettingsRow>
         <SettingsSwitchRow disabled={busy} checked={settings.thinkingEnabled} title={t('settings.general.thinkingEnabled')} description={t('settings.general.thinkingDescription')} help={<SettingsHelpTopic topic="thinking" />} onChange={(alwaysThinkingEnabled) => void save({ alwaysThinkingEnabled })} />
         <SettingsSwitchRow disabled={busy} checked={settings.workflowKeywordTriggerEnabled} title={t('settings.general.workflowKeywordEnabled')} description={t('settings.general.workflowKeywordDescription')} help={<SettingsHelpTopic topic="ultracode" />} onChange={(workflowKeywordTriggerEnabled) => void save({ workflowKeywordTriggerEnabled })} />
       </SettingsGroup>

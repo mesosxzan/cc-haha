@@ -127,6 +127,17 @@ test('remote auto-question settings reject malformed input and project only norm
 })
 
 
+test('remote browsers read and write the message size limit within 1–64 MB or null', () => {
+  expect(projectRemoteSettings({ maxMessageSizeMb: 8, env: { TOKEN: 'hidden' } })).toEqual({ maxMessageSizeMb: 8 })
+  // null means the built-in default; the projection only passes scalars, so a
+  // missing field stays missing and the renderer falls back to its own default.
+  expect(projectRemoteSettings({ maxMessageSizeMb: null })).toEqual({})
+  // Non-numeric junk never reaches a real settings file: the desktop PUT and
+  // the remote patch validator both reject it upstream.
+  for (const value of [null, 1, 64, 50]) expect(validateRemoteSettingsPatch({ maxMessageSizeMb: value })).toBe(true)
+  for (const value of [0, -1, 1.5, 65, '8', true, {}]) expect(validateRemoteSettingsPatch({ maxMessageSizeMb: value })).toBe(false)
+})
+
 test('remote composers can read the desktop team capability without changing it', () => {
   expect(projectRemoteSettings({ agentTeamsEnabled: false, env: { TOKEN: 'hidden' } })).toEqual({ agentTeamsEnabled: false })
   expect(projectRemoteSettings({ agentTeamsEnabled: true })).toEqual({ agentTeamsEnabled: true })

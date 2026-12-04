@@ -920,8 +920,8 @@ describe('AskUserQuestion', () => {
       }
     })
 
-    it('surfaces an error toast and keeps the draft when an oversized attachment exceeds the 16 MiB payload budget', () => {
-      const oversizedData = `data:image/png;base64,${'A'.repeat(17 * 1024 * 1024)}`
+    it('surfaces an error toast and keeps the draft when an oversized attachment exceeds the 50 MiB payload budget', () => {
+      const oversizedData = `data:image/png;base64,${'A'.repeat(51 * 1024 * 1024)}`
       useChatStore.getState().setAskUserQuestionDraft(ACTIVE_TAB, 'tool-1', {
         activeTab: 0,
         selections: { 0: ['Option 1'] },

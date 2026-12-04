@@ -12,16 +12,25 @@ describe('checkUserMessageBudget', () => {
     })).toEqual({ ok: true })
   })
 
+  it('defaults to the 50 MB budget', () => {
+    expect(USER_MESSAGE_MAX_BYTES).toBe(50 * 1024 * 1024)
+    // The original report: a 17 MB PDF attachment used to be rejected at 16 MB.
+    expect(checkUserMessageBudget({
+      type: 'user_message',
+      content: 'summarize this',
+      attachments: [{ type: 'image', name: 'doc.pdf', data: base64(17 * 1024 * 1024) }],
+    })).toEqual({ ok: true })
+  })
+
   it('reports the serialized size of a frame over the server budget', () => {
-    // Two 4K screenshots pasted as bitmaps: each is a ~10 MB PNG, ~13 MB once
-    // base64-encoded, and the frame carries both.
+    // Four large pasted screenshots: each ~13 MB once base64-encoded, and the
+    // frame carries all of them past the 50 MB budget.
     const message = {
       type: 'user_message' as const,
       content: 'compare these',
-      attachments: [
-        { type: 'image' as const, name: 'one.png', data: base64(13 * 1024 * 1024) },
-        { type: 'image' as const, name: 'two.png', data: base64(13 * 1024 * 1024) },
-      ],
+      attachments: Array.from({ length: 4 }, (_, i) => ({
+        type: 'image' as const, name: `shot-${i}.png`, data: base64(13 * 1024 * 1024),
+      })),
     }
     const result = checkUserMessageBudget(message)
     expect(result.ok).toBe(false)
@@ -30,9 +39,18 @@ describe('checkUserMessageBudget', () => {
     expect(result.bytes).toBe(new TextEncoder().encode(JSON.stringify(message)).byteLength)
   })
 
+  it('honors a configured limit smaller than the default', () => {
+    const message = { type: 'user_message' as const, content: 'a'.repeat(2 * 1024 * 1024) }
+    expect(checkUserMessageBudget(message)).toEqual({ ok: true })
+    expect(checkUserMessageBudget(message, 1 * 1024 * 1024)).toMatchObject({
+      ok: false,
+      limit: 1 * 1024 * 1024,
+    })
+  })
+
   it('counts UTF-8 bytes rather than string length', () => {
-    // 6 Mi code units of CJK text serialize to 18 MB of UTF-8: over budget.
-    expect(checkUserMessageBudget({ type: 'user_message', content: '字'.repeat(6 * 1024 * 1024) }).ok).toBe(false)
+    // 17 Mi code units of CJK text serialize to 51 MB of UTF-8: over budget.
+    expect(checkUserMessageBudget({ type: 'user_message', content: '字'.repeat(17 * 1024 * 1024) }).ok).toBe(false)
     // The same number of ASCII code units is 6 MB: the three-byte estimate
     // is pessimistic, so the exact count decides and the message still goes.
     expect(checkUserMessageBudget({ type: 'user_message', content: 'a'.repeat(6 * 1024 * 1024) })).toEqual({ ok: true })

@@ -19,7 +19,7 @@ import { useWorkflowStore } from './workflowStore'
 import { useSessionRuntimeStore } from './sessionRuntimeStore'
 import { useProviderStore } from './providerStore'
 import { reconcileRuntimeSelection, resolveActiveProviderRuntimeSelection } from '../lib/runtimeSelection'
-import { useSettingsStore } from './settingsStore'
+import { useSettingsStore, selectMessageLimitBytes } from './settingsStore'
 import { useUIStore } from './uiStore'
 import { useBrowserUseStore } from './browserUseStore'
 import { ASK_USER_QUESTION_CLARIFY_MESSAGE } from '../../../src/constants/messages'
@@ -3382,7 +3382,7 @@ export const useChatStore = create<ChatStore>((setState, get) => {
     })
   }
   const rejectOversizedMessage = (sessionId: string, message: ClientMessage): boolean => {
-    const budget = checkUserMessageBudget(message)
+    const budget = checkUserMessageBudget(message, selectMessageLimitBytes(useSettingsStore.getState()))
     if (budget.ok) return false
     set((state) => ({
       sessions: updateSessionIn(state.sessions, sessionId, (session) => ({

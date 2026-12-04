@@ -27,7 +27,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { DRAFT_RUNTIME_SELECTION_KEY, useSessionRuntimeStore } from '../../stores/sessionRuntimeStore'
 import { useTeamStore } from '../../stores/teamStore'
 import { teamRuntimeControlKey, teamRuntimeScope, useTeamRuntimeControlStore } from '@/stores/teamRuntimeControlStore'
-import { useSettingsStore } from '../../stores/settingsStore'
+import { useSettingsStore, selectMessageLimitBytes } from '../../stores/settingsStore'
 import { useProviderStore } from '../../stores/providerStore'
 import { isTouchH5Document } from '../../lib/touchH5'
 import {
@@ -1330,7 +1330,7 @@ export function ChatInput({ variant = 'default', compact = false, sessionId, vis
         content: contentForModel,
         attachments: [...uploadAttachmentPayload, ...workspaceAttachmentPayload],
         ...(sessionReferences.length ? { sessionReferences } : {}),
-      })
+      }, selectMessageLimitBytes(useSettingsStore.getState()))
       if (!budget.ok) {
         useUIStore.getState().addToast({
           type: 'error',

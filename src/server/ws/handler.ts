@@ -98,6 +98,7 @@ import { parseSlashCommand } from '../../utils/slashCommandParsing.js'
 import { archiveRemoteSession } from '../../utils/teleport/api.js'
 import { shouldCreateWorktreeForSessionLaunch } from '../services/repositoryLaunchService.js'
 import { getDisconnectGraceMs } from './disconnectGraceConfig.js'
+import { getClientMessageMaxBytes } from './clientMessageLimitConfig.js'
 import {
   isPetClientMessageAllowed,
   toPetServerMessage,
@@ -1028,16 +1029,18 @@ export const handleWebSocket = {
 
     // Raising the SDK receive budget must not raise the renderer input budget.
     // The public-access gateway applies its own smaller limit before this handler.
-    if (Buffer.byteLength(rawMessage) > 16 * 1024 * 1024) {
+    const clientMessageMaxBytes = getClientMessageMaxBytes()
+    if (Buffer.byteLength(rawMessage) > clientMessageMaxBytes) {
       // A bare 1009 only makes the renderer reconnect, so the turn it tried to
       // send (pasted screenshots travel inline as data URLs) vanished without a
       // trace. Say why first; the close still enforces the budget.
+      const limitMiB = Math.round(clientMessageMaxBytes / (1024 * 1024))
       sendError(
         ws,
-        'Message exceeds the 16 MiB limit. Attach large images as files instead of pasting them.',
+        `Message exceeds the ${limitMiB} MiB limit. Attach large images as files instead of pasting them.`,
         'CLIENT_MESSAGE_TOO_LARGE',
       )
-      ws.close(1009, 'Client message exceeds 16 MiB')
+      ws.close(1009, `Client message exceeds ${limitMiB} MiB`)
       return
     }
 

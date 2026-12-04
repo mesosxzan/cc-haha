@@ -57,6 +57,7 @@ import {
 } from './h5AccessPolicy.js'
 import { H5AccessService } from './services/h5AccessService.js'
 import { refreshDisconnectGraceMs } from './ws/disconnectGraceConfig.js'
+import { refreshClientMessageLimit } from './ws/clientMessageLimitConfig.js'
 import {
   hasConfiguredLocalAccessToken,
   hasConfiguredPetAccessToken,
@@ -287,6 +288,9 @@ export function startServer(port = PORT, host = HOST) {
   // Warm the synchronous disconnect-grace cache from managed settings so the
   // first client disconnect honors the configured value (issue #764).
   if (!migrationMaintenance.isActive) void refreshDisconnectGraceMs()
+  // Warm the renderer input budget so the first client message honors the
+  // configured maxMessageSizeMb instead of the built-in default.
+  if (!migrationMaintenance.isActive) void refreshClientMessageLimit()
   // Don't hijack the global console / process handlers under `bun test`:
   // a test that boots the server would otherwise route every test-side
   // console.error/warn into the user's real diagnostics file.
@@ -611,6 +615,7 @@ export function startServer(port = PORT, host = HOST) {
               delete process.env.CC_HAHA_MIGRATION_VALIDATION
               enableConfigs()
               void refreshDisconnectGraceMs()
+              void refreshClientMessageLimit()
               if (process.env.NODE_ENV !== 'test') {
                 diagnosticsService.installConsoleCapture()
                 diagnosticsService.installProcessCapture()

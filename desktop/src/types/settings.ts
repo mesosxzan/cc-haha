@@ -173,6 +173,11 @@ export function isMaxConcurrentSubagents(value: unknown): value is number | null
   return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0)
 }
 
+/** 缺省或 null 表示内置默认（50MB）；配置时必须是 1–64 的整数（MB）。 */
+export function isMaxMessageSizeMb(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 64)
+}
+
 export type UserSettings = {
   model?: string
   modelContext?: string
@@ -188,6 +193,8 @@ export type UserSettings = {
   agentTeamsEnabled?: boolean
   /** 同一会话的普通前台/后台 SubAgent 并发上限，缺省或 null 表示不限。 */
   maxConcurrentSubagents?: number | null
+  /** 聊天消息大小上限（MB），缺省或 null 表示内置默认 50MB。 */
+  maxMessageSizeMb?: number | null
   autoDreamEnabled?: boolean
   autoQuestion?: import('../../../src/shared/autoQuestionSettings').AutoQuestionSettings
   skipAutoPermissionPrompt?: boolean
