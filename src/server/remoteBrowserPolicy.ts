@@ -89,7 +89,7 @@ export function remoteThemeRouteAllowed(parts: string[], method: string): boolea
 
 // Mirrors the reserved sub-routes in handleSkillsApi. Every keyword also matches
 // the skill-name regex, so the :name DELETE branch must never see them.
-const RESERVED_SKILL_PATHS = new Set(['commands', 'mentions', 'detail', 'upload'])
+const RESERVED_SKILL_PATHS = new Set(['commands', 'mentions', 'detail', 'upload', 'export'])
 
 /**
  * Skills live in shared server state (~/.claude/skills), so authenticated remote
@@ -102,6 +102,7 @@ export function remoteSkillRouteAllowed(parts: string[], method: string): boolea
   const sub = parts[2]
   if (!sub) return false
   if (sub === 'upload') return method === 'POST'
+  if (sub === 'export') return method === 'GET' || method === 'POST'
   if (RESERVED_SKILL_PATHS.has(sub)) return method === 'GET'
   return method === 'GET' || method === 'DELETE'
 }

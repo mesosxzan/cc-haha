@@ -17,6 +17,18 @@ const builtinPet: BuiltinPet = {
   accent: '#4fd1b6',
 }
 
+const dragonPet: BuiltinPet = {
+  source: 'builtin',
+  id: 'jade-dragon',
+  displayName: 'Longlong',
+  description: 'A jade dragon',
+  descriptionKey: 'settings.pets.builtin.dragon',
+  imageUrl: '/dragon.png',
+  spriteVersionNumber: 2,
+  spritesheetUrl: '/dragon-atlas.webp',
+  accent: '#8fd3d8',
+}
+
 const customPet: CustomPet = {
   source: 'custom',
   id: 'custom:mochi',
@@ -351,5 +363,51 @@ describe('PetRenderer', () => {
     render(<PetRenderer pet={builtinPet} state="waiting" size={96} motionEnabled />)
 
     expect(screen.getByRole('img', { name: 'Dada' })).toHaveAttribute('data-pet-motion', 'enabled')
+  })
+
+  it('draws a breathing pearl bloom for a pet that carries a light source', () => {
+    render(<PetRenderer pet={dragonPet} state="idle" size={96} motionEnabled />)
+
+    const pet = screen.getByRole('img', { name: 'Longlong' })
+    expect(pet).toHaveAttribute('data-pet-source', 'builtin')
+
+    const glow = screen.getByTestId('pet-glow')
+    expect(glow).toHaveAttribute('data-pet-motion', 'enabled')
+    expect(glow).toHaveAttribute('data-pet-state', 'idle')
+    // Spec fractions resolve against a 96px cell (height = 96 * 208/192).
+    const cellHeight = 96 * 208 / 192
+    const diameter = 96 * 0.354
+    expect(Number.parseFloat(glow.style.width)).toBeCloseTo(diameter, 3)
+    expect(Number.parseFloat(glow.style.height)).toBeCloseTo(diameter, 3)
+    expect(Number.parseFloat(glow.style.left)).toBeCloseTo(96 * 0.377 - diameter / 2, 3)
+    expect(Number.parseFloat(glow.style.top)).toBeCloseTo(cellHeight * 0.649 - diameter / 2, 3)
+    expect(glow.style.background).toContain('radial-gradient')
+
+    // Second beat: a smaller twinkle anchored to the same pearl, on its own clock.
+    const sparkle = screen.getByTestId('pet-glow-sparkle')
+    const sparkleDiameter = 96 * 0.132
+    expect(Number.parseFloat(sparkle.style.width)).toBeCloseTo(sparkleDiameter, 3)
+    expect(Number.parseFloat(sparkle.style.left)).toBeCloseTo(96 * 0.377 - sparkleDiameter / 2, 3)
+    expect(sparkle.style.getPropertyValue('--pet-glow-sparkle-period')).toBe('6s')
+    expect(sparkle.style.background).toContain('radial-gradient')
+  })
+
+  it('leaves pets without a bloom spec untouched', () => {
+    render(<PetRenderer pet={builtinPet} state="idle" size={96} motionEnabled />)
+
+    expect(screen.queryByTestId('pet-glow')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pet-glow-sparkle')).not.toBeInTheDocument()
+  })
+
+  it('holds the bloom still and dims it when the pet is drooping or still', () => {
+    const { unmount } = render(
+      <PetRenderer pet={dragonPet} state="failed" size={96} motionEnabled />,
+    )
+    expect(screen.getByTestId('pet-glow')).toHaveAttribute('data-pet-state', 'failed')
+    expect(screen.getByTestId('pet-glow-sparkle')).toHaveAttribute('data-pet-state', 'failed')
+    unmount()
+
+    render(<PetRenderer pet={dragonPet} state="idle" size={96} motionEnabled={false} />)
+    expect(screen.getByTestId('pet-glow')).toHaveAttribute('data-pet-motion', 'disabled')
   })
 })

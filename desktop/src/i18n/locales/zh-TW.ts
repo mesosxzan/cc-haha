@@ -1446,6 +1446,7 @@ export const zh: Record<TranslationKey, string> = {
   'settings.pets.builtin.bubu': '舉著修補扳手的小機器人，最擅長發現並修好裂縫。',
   'settings.pets.builtin.huihui': '抱著構建齒輪的小機器人，新回覆一到就精神滿滿。',
   'settings.pets.builtin.kuikui': '梵谷筆下一束寫實的向日葵，安靜地立在桌角陪你等回覆。',
+  'settings.pets.builtin.dragon': '掌心裡捧著一顆金色龍珠的玉色小龍，安安靜靜陪你等回覆。',
 
   // Desktop pet window
   'pet.window.noSessions': '暫無進行中的任務',
@@ -2652,6 +2653,17 @@ export const zh: Record<TranslationKey, string> = {
   'settings.skills.delete.confirmTitle': '刪除這個技能？',
   'settings.skills.delete.confirmMessage': '將從使用者技能目錄中永久移除「{name}」，此操作無法復原。',
   'settings.skills.delete.success': '技能「{name}」已刪除',
+  'settings.skills.export.action': '匯出',
+  'settings.skills.export.exporting': '匯出中…',
+  'settings.skills.export.rowLabel': '匯出 {name}',
+  'settings.skills.export.success': '技能「{name}」已匯出',
+  'settings.skills.bulkExport.action': '批次匯出',
+  'settings.skills.bulkExport.cancel': '取消',
+  'settings.skills.bulkExport.selectAll': '全選',
+  'settings.skills.bulkExport.checkboxLabel': '選擇 {name}',
+  'settings.skills.bulkExport.selectedCount': '已選 {count} 項',
+  'settings.skills.bulkExport.exportCount': '匯出 ({count})',
+  'settings.skills.bulkExport.success': '已匯出 {count} 個技能',
 
   // Settings > Memory
   'settings.tab.memory': '記憶',

@@ -1074,6 +1074,21 @@ describe('Sidebar', () => {
     expect(screen.queryByTitle('GitHub')).not.toBeInTheDocument()
   })
 
+  it('renders nav entries and project names at 14px for a consistent menu type scale', () => {
+    useSessionStore.setState({
+      sessions: [makeSession('alpha-1', 'Alpha thread', '/workspace/alpha', '2026-05-15T10:00:00.000Z')],
+    })
+
+    render(<Sidebar />)
+
+    // Nav rows were 13px and project names 12px; both menu levels now read at
+    // 14px, matching the settings rail.
+    const primaryNav = screen.getByTestId('sidebar-primary-nav')
+    expect(within(primaryNav).getByRole('button', { name: 'Scheduled' })).toHaveClass('text-[14px]')
+    expect(within(primaryNav).getByRole('button', { name: 'Extension Market' })).toHaveClass('text-[14px]')
+    expect(screen.getByText('alpha')).toHaveClass('text-[14px]')
+  })
+
   it('groups sessions by project and expands overflow rows', () => {
     const base = new Date('2026-05-15T10:00:00.000Z').getTime()
     useSessionStore.setState({

@@ -7,6 +7,8 @@ import { isLeanCompatibleSkill } from '../../utils/agentProfile.js'
  *       ?source=user&name=xxx
  * GET /api/skills/commands     — Draft slash commands (?cwd=&agentProfile=lean)
  * GET /api/skills/mentions     — Composer @ candidates (?cwd=&providerId=)
+ * GET /api/skills/export       — Download one skill as zip (?name=&source=&cwd=)
+ * POST /api/skills/export      — Download several skills as one zip ({items, cwd})
  */
 
 import * as os from 'os'
@@ -37,6 +39,7 @@ import {
   getAntigravityDiscoveredCommands,
 } from '../services/antigravityAcp.js'
 import { readMarketMeta } from '../services/market/marketService.js'
+import { buildZipArchive, type ZipEntry } from '../services/zipArchive.js'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -829,6 +832,13 @@ export async function handleSkillsApi(
       return await uploadSkill(req)
     }
 
+    // Before the :name DELETE branch so `export` is never read as a skill name.
+    if (sub === 'export' && segments.length === 3) {
+      if (req.method === 'GET') return await exportSkillZip(url)
+      if (req.method === 'POST') return await exportSkillsZip(req)
+      throw new ApiError(405, `Method ${req.method} not allowed`, 'METHOD_NOT_ALLOWED')
+    }
+
     if (req.method === 'DELETE' && sub && segments.length === 3) {
       return await deleteUserSkill(decodeURIComponent(sub))
     }
@@ -1082,6 +1092,187 @@ async function uploadSkill(req: Request): Promise<Response> {
     await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined)
     throw error
   }
+}
+
+// ─── Export ──────────────────────────────────────────────────────────────────
+
+const MAX_EXPORT_BATCH_SKILLS = 50
+const MAX_EXPORT_TOTAL_BYTES = 100 * 1024 * 1024 // 100 MB uncompressed across a batch
+// Already-compressed formats: deflating them again only burns CPU.
+const INCOMPRESSIBLE_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'zip', 'gz', 'bz2', 'xz', '7z',
+  'pdf', 'mp3', 'mp4', 'mov', 'woff', 'woff2',
+])
+
+type ExportableSource = 'user' | 'project'
+
+function parseExportItem(raw: unknown): { name: string; source: ExportableSource } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw ApiError.badRequest('Each export item must be an object with name and source')
+  }
+  const rec = raw as Record<string, unknown>
+  const name = typeof rec.name === 'string' ? rec.name : ''
+  const source = rec.source
+  if (!name || !VALID_SKILL_NAME_RE.test(name) || name === '.' || name === '..') {
+    throw ApiError.badRequest(`Invalid skill name: ${String(rec.name ?? '')}`)
+  }
+  if (source !== 'user' && source !== 'project') {
+    throw ApiError.badRequest(`Skill source not exportable: ${String(source ?? '')}`)
+  }
+  return { name, source }
+}
+
+function getExportCwd(raw: unknown): string {
+  const cwd = raw == null || raw === '' ? getCwd() : raw
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0')) {
+    throw ApiError.badRequest('cwd must be an absolute directory path')
+  }
+  return cwd
+}
+
+/**
+ * Read a skill directory as raw bytes for export. Unlike buildFileTree this is
+ * lossless (no size/count truncation, no frontmatter stripping, binary-safe),
+ * bounded by the same limits upload enforces so every export re-uploads.
+ * Symlink entries inside the skill are skipped so the archive cannot escape
+ * the skill directory; dotfiles/SKIP_ENTRIES match the upload-side filter.
+ */
+async function collectSkillExportEntries(
+  skillDir: string,
+  topDir: string,
+  budget: { totalBytes: number },
+): Promise<ZipEntry[]> {
+  const entries: ZipEntry[] = []
+  let skillBytes = 0
+
+  async function walk(currentDir: string): Promise<void> {
+    const dirents = await fs.readdir(currentDir, { withFileTypes: true })
+    dirents.sort((a, b) => a.name.localeCompare(b.name))
+    for (const dirent of dirents) {
+      if (SKIP_ENTRIES.has(dirent.name) || dirent.name.startsWith('.')) continue
+      if (dirent.isSymbolicLink()) continue
+      const fullPath = path.join(currentDir, dirent.name)
+      if (dirent.isDirectory()) {
+        await walk(fullPath)
+        continue
+      }
+      if (!dirent.isFile()) continue
+
+      const relPath = path.relative(skillDir, fullPath).split(path.sep).join('/')
+      const stat = await fs.stat(fullPath)
+      if (stat.size > MAX_UPLOAD_FILE_BYTES) {
+        throw ApiError.badRequest(`File ${topDir}/${relPath} exceeds ${MAX_UPLOAD_FILE_BYTES} bytes limit`)
+      }
+      skillBytes += stat.size
+      if (skillBytes > MAX_UPLOAD_TOTAL_BYTES) {
+        throw ApiError.badRequest(`Skill ${topDir} exceeds ${MAX_UPLOAD_TOTAL_BYTES} bytes total limit`)
+      }
+      budget.totalBytes += stat.size
+      if (budget.totalBytes > MAX_EXPORT_TOTAL_BYTES) {
+        throw ApiError.badRequest(`Export exceeds ${MAX_EXPORT_TOTAL_BYTES} bytes total limit`)
+      }
+      if (entries.length >= MAX_UPLOAD_FILES) {
+        throw ApiError.badRequest(`Too many files in skill ${topDir} (max ${MAX_UPLOAD_FILES})`)
+      }
+
+      const data = new Uint8Array(await fs.readFile(fullPath))
+      const ext = dirent.name.split('.').pop()?.toLowerCase() || ''
+      entries.push({
+        name: `${topDir}/${relPath}`,
+        data,
+        compress: !INCOMPRESSIBLE_EXTENSIONS.has(ext),
+        // Preserve +x so scripts stay executable through an export/upload round-trip.
+        ...(stat.mode & 0o111 ? { mode: 0o755 } : {}),
+      })
+    }
+  }
+
+  await walk(skillDir)
+  return entries
+}
+
+async function resolveExportEntries(
+  items: Array<{ name: string; source: ExportableSource }>,
+  cwd: string,
+): Promise<ZipEntry[]> {
+  const entries: ZipEntry[] = []
+  const budget = { totalBytes: 0 }
+  const usedTopDirs = new Set<string>()
+  const missing: string[] = []
+
+  for (const item of items) {
+    const resolved = await resolveSkillDir(item.source, item.name, cwd)
+    if (!resolved) {
+      missing.push(item.name)
+      continue
+    }
+    // A user and a project skill can share a name; suffix the later one so
+    // both survive as separately re-uploadable top-level directories.
+    let topDir = item.name
+    if (usedTopDirs.has(topDir)) topDir = `${item.name}-${item.source}`
+    usedTopDirs.add(topDir)
+    entries.push(...await collectSkillExportEntries(resolved.skillDir, topDir, budget))
+  }
+
+  if (missing.length > 0) {
+    throw ApiError.notFound(`Skill not found: ${missing.join(', ')}`)
+  }
+  return entries
+}
+
+function zipResponse(bytes: Uint8Array, filename: string): Response {
+  return new Response(Buffer.from(bytes), {
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
+}
+
+async function exportSkillZip(url: URL): Promise<Response> {
+  const item = parseExportItem({
+    name: url.searchParams.get('name') ?? '',
+    source: url.searchParams.get('source'),
+  })
+  const cwd = getExportCwd(url.searchParams.get('cwd'))
+  const entries = await resolveExportEntries([item], cwd)
+  return zipResponse(buildZipArchive(entries), `${item.name}.zip`)
+}
+
+async function exportSkillsZip(req: Request): Promise<Response> {
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    throw ApiError.badRequest('Invalid JSON body')
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw ApiError.badRequest('JSON object body required')
+  }
+  const payload = body as Record<string, unknown>
+  if (!Array.isArray(payload.items) || payload.items.length === 0) {
+    throw ApiError.badRequest('items array must contain at least one skill')
+  }
+  if (payload.items.length > MAX_EXPORT_BATCH_SKILLS) {
+    throw ApiError.badRequest(`Too many skills in export (max ${MAX_EXPORT_BATCH_SKILLS})`)
+  }
+  const cwd = getExportCwd(payload.cwd)
+
+  const seen = new Set<string>()
+  const items: Array<{ name: string; source: ExportableSource }> = []
+  for (const raw of payload.items) {
+    const item = parseExportItem(raw)
+    const key = `${item.source}:${item.name}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    items.push(item)
+  }
+
+  const entries = await resolveExportEntries(items, cwd)
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+  return zipResponse(buildZipArchive(entries), `skills-export-${stamp}.zip`)
 }
 
 async function deleteUserSkill(name: string): Promise<Response> {

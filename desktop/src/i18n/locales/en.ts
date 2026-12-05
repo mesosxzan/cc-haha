@@ -1446,6 +1446,7 @@ Row 9, all 8 cells: continuing from straight down, turning left through lower-le
   'settings.pets.builtin.bubu': 'A wrench-carrying repair robot with a knack for spotting and fixing cracks.',
   'settings.pets.builtin.huihui': 'A gear-carrying build robot that perks up whenever a new reply arrives.',
   'settings.pets.builtin.kuikui': 'A lifelike Van Gogh bouquet of sunflowers, standing quietly at the corner while you wait.',
+  'settings.pets.builtin.dragon': 'A jade-white little dragon cradling a golden pearl, waiting out the reply with you.',
 
   // Desktop pet window
   'pet.window.noSessions': 'No active tasks',
@@ -2652,6 +2653,17 @@ Row 9, all 8 cells: continuing from straight down, turning left through lower-le
   'settings.skills.delete.confirmTitle': 'Delete this skill?',
   'settings.skills.delete.confirmMessage': 'This permanently removes "{name}" from the user skills folder. This cannot be undone.',
   'settings.skills.delete.success': 'Skill "{name}" deleted',
+  'settings.skills.export.action': 'Export',
+  'settings.skills.export.exporting': 'Exporting…',
+  'settings.skills.export.rowLabel': 'Export {name}',
+  'settings.skills.export.success': 'Skill "{name}" exported',
+  'settings.skills.bulkExport.action': 'Bulk export',
+  'settings.skills.bulkExport.cancel': 'Cancel',
+  'settings.skills.bulkExport.selectAll': 'Select all',
+  'settings.skills.bulkExport.checkboxLabel': 'Select {name}',
+  'settings.skills.bulkExport.selectedCount': '{count} selected',
+  'settings.skills.bulkExport.exportCount': 'Export ({count})',
+  'settings.skills.bulkExport.success': 'Exported {count} skills',
 
   // Settings > Memory
   'settings.tab.memory': 'Memory',

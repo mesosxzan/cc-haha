@@ -103,6 +103,12 @@ test('remote skill policy allows upload and user-skill delete without shadowing 
   expect(remoteSkillRouteAllowed(parts('/api/skills/my-skill/extra'), 'DELETE')).toBe(false)
   expect(remoteSkillRouteAllowed(parts('/api/skills/upload/extra'), 'POST')).toBe(false)
   expect(remoteSkillRouteAllowed(parts('/api/skills/'), 'DELETE')).toBe(false)
+  // Export: GET downloads one skill, POST batches; never a deletable skill name.
+  expect(remoteSkillRouteAllowed(parts('/api/skills/export'), 'GET')).toBe(true)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/export'), 'POST')).toBe(true)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/export'), 'DELETE')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/export'), 'PUT')).toBe(false)
+  expect(remoteSkillRouteAllowed(parts('/api/skills/export/extra'), 'GET')).toBe(false)
 })
 
 test('LAN and public provider CRUD redact and preserve keys; General edits isolate desktop secrets', async () => {

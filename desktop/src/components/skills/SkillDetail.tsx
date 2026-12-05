@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Download, Trash2 } from 'lucide-react'
 import { useSkillStore } from '../../stores/skillStore'
 import { useTranslation } from '../../i18n'
 import { useUIStore } from '../../stores/uiStore'
 import { marketApi } from '../../api/market'
 import { skillsApi } from '../../api/skills'
 import { isPublicAccessRuntime } from '../../lib/publicAccessRuntime'
+import { downloadBlobFile } from '../../lib/downloadBlob'
 import { useMarketStore } from '../../stores/marketStore'
 import { SkillDetailView, type SkillDetailMetaItem } from '../market/SkillDetailView'
 import type { PreviewFileContent } from '../market/FilePreview'
@@ -20,6 +21,7 @@ export function SkillDetail({ embedded = false }: { embedded?: boolean }) {
   const [uninstalling, setUninstalling] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   const handleBack = useCallback(() => {
     const returnTab = selectedSkillReturnTab
@@ -142,10 +144,48 @@ export function SkillDetail({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
+  // Export is read-only: it neither clears the selection nor refreshes the list.
+  const runExport = async () => {
+    setExporting(true)
+    try {
+      const { blob, filename } = await skillsApi.exportSkill(
+        skillMeta.name,
+        skillMeta.source as 'user' | 'project',
+        selectedSkillContext || undefined,
+      )
+      downloadBlobFile(blob, filename)
+      useUIStore.getState().addToast({
+        type: 'success',
+        message: t('settings.skills.export.success', { name: skillMeta.displayName || skillMeta.name }),
+      })
+    } catch (err) {
+      useUIStore.getState().addToast({
+        type: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      })
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const exportAction =
+    (skillMeta.source === 'user' || skillMeta.source === 'project') && !isPublicAccessRuntime() ? (
+      <Button
+        variant="tonal-outline"
+        size="base"
+        data-testid="skill-detail-export-button"
+        loading={exporting}
+        icon={<Download size={14} strokeWidth={1.75} aria-hidden="true" />}
+        onClick={() => void runExport()}
+      >
+        {exporting ? t('settings.skills.export.exporting') : t('settings.skills.export.action')}
+      </Button>
+    ) : undefined
+
   // Market installs keep the uninstall flow (it syncs market state); a plain
   // user skill — uploaded or hand-placed — deletes through the skills API.
   // Project/plugin skills are not the server's to remove.
-  const actions = marketMeta ? (
+  const destructiveAction = marketMeta ? (
     <Button
       variant="danger-outline"
       size="base"
@@ -167,6 +207,15 @@ export function SkillDetail({ embedded = false }: { embedded?: boolean }) {
     >
       {deleting ? t('settings.skills.delete.deleting') : t('settings.skills.delete.action')}
     </Button>
+  ) : undefined
+
+  // The detail sidebar stacks direct button children full-width; wrap so two
+  // actions keep a gap instead of touching.
+  const actions = exportAction || destructiveAction ? (
+    <div className="flex flex-col gap-2 [&>button]:w-full [&>button]:justify-center">
+      {exportAction}
+      {destructiveAction}
+    </div>
   ) : undefined
 
   return (

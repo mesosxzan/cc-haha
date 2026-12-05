@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   api,
+  ApiError,
   apiGetBlob,
+  apiPostBlob,
   ApiResponseParseError,
   getApiUrl,
   getDefaultBaseUrl,
@@ -29,6 +31,44 @@ describe('api diagnostics reporting', () => {
     setBaseUrl(getDefaultBaseUrl())
     Reflect.deleteProperty(window, 'desktopHost')
     vi.restoreAllMocks()
+  })
+
+  it('POSTs a JSON body over the authenticated blob channel and returns the bytes', async () => {
+    setBaseUrl('http://127.0.0.1:3456')
+    setAuthToken('fixture-export-token')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('zip-bytes', { status: 200 }))
+
+    const blob = await apiPostBlob('/api/skills/export', { items: [{ name: 'alpha', source: 'user' }] })
+
+    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:3456/api/skills/export', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ items: [{ name: 'alpha', source: 'user' }] }),
+      headers: expect.objectContaining({ Authorization: 'Bearer fixture-export-token' }),
+    }))
+    expect(await blob.text()).toBe('zip-bytes')
+  })
+
+  it('surfaces a non-2xx blob POST as an ApiError with the server message', async () => {
+    setBaseUrl('http://127.0.0.1:3456')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Skill not found: ghost', { status: 404 }))
+
+    await expect(apiPostBlob('/api/skills/export', { items: [] })).rejects.toMatchObject({
+      status: 404,
+      message: 'Skill not found: ghost',
+    })
+    await expect(apiPostBlob('/api/skills/export', { items: [] })).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it('aborts a blob POST when the caller signal fires', async () => {
+    setBaseUrl('http://127.0.0.1:3456')
+    const controller = new AbortController()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    }))
+
+    const pending = apiPostBlob('/api/skills/export', { items: [] }, { signal: controller.signal })
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('never uploads public pairing material or errors to desktop diagnostics', async () => {

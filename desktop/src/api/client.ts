@@ -511,6 +511,35 @@ export async function apiGetBlob(path: string, options?: ApiRequestOptions & { c
   }
 }
 
+/**
+ * POST a JSON body and read binary content back, over the same authenticated
+ * channel as `apiGetBlob`. Used by endpoints whose request is too structured
+ * for query parameters (e.g. batch skill export) but whose response is a file.
+ */
+export async function apiPostBlob(path: string, body: unknown, options?: ApiRequestOptions): Promise<Blob> {
+  const controller = new AbortController()
+  const timeoutMs = options?.timeout ?? DEFAULT_REQUEST_TIMEOUT_MS
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  const abortFromCaller = () => controller.abort(options?.signal?.reason)
+  if (options?.signal?.aborted) abortFromCaller()
+  else options?.signal?.addEventListener('abort', abortFromCaller, { once: true })
+  try {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: buildHeaders(),
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      throw new ApiError(res.status, await res.text().catch(() => ''))
+    }
+    return await res.blob()
+  } finally {
+    clearTimeout(timeout)
+    options?.signal?.removeEventListener('abort', abortFromCaller)
+  }
+}
+
 export const api = {
   get: <T>(path: string, options?: ApiRequestOptions) => request<T>('GET', path, undefined, options),
   post: <T>(path: string, body?: unknown, options?: ApiRequestOptions) => request<T>('POST', path, body, options),

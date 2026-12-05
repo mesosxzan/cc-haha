@@ -1449,6 +1449,7 @@ export const kr: Record<TranslationKey, string> = {
   'settings.pets.builtin.bubu': '렌치를 들고 문제를 찾아 고치는 데 능한 수리 로봇입니다.',
   'settings.pets.builtin.huihui': '기어를 품고 새 답변이 오면 활기를 띠는 빌드 로봇입니다.',
   'settings.pets.builtin.kuikui': '반 고흐의 붓끝에서 나온 사실적인 해바라기 다발. 책상 한켠에서 조용히 답장을 기다립니다.',
+  'settings.pets.builtin.dragon': '금빛 여의주를 품은 옥빛 아기 용. 조용히 답장을 기다리는 당신 곁을 지킵니다.',
 
   // Desktop pet window
   'pet.window.noSessions': '진행 중인 작업이 없습니다',
@@ -2655,6 +2656,17 @@ export const kr: Record<TranslationKey, string> = {
   'settings.skills.delete.confirmTitle': '이 스킬을 삭제할까요?',
   'settings.skills.delete.confirmMessage': '사용자 스킬 폴더에서 "{name}"을(를) 영구적으로 제거합니다. 이 작업은 되돌릴 수 없습니다.',
   'settings.skills.delete.success': '스킬 "{name}"을(를) 삭제했습니다',
+  'settings.skills.export.action': '내보내기',
+  'settings.skills.export.exporting': '내보내는 중…',
+  'settings.skills.export.rowLabel': '{name} 내보내기',
+  'settings.skills.export.success': '스킬 "{name}"을(를) 내보냈습니다',
+  'settings.skills.bulkExport.action': '일괄 내보내기',
+  'settings.skills.bulkExport.cancel': '취소',
+  'settings.skills.bulkExport.selectAll': '모두 선택',
+  'settings.skills.bulkExport.checkboxLabel': '{name} 선택',
+  'settings.skills.bulkExport.selectedCount': '{count}개 선택됨',
+  'settings.skills.bulkExport.exportCount': '내보내기 ({count})',
+  'settings.skills.bulkExport.success': '스킬 {count}개를 내보냈습니다',
 
   // Settings > Memory
   'settings.tab.memory': '메모리',

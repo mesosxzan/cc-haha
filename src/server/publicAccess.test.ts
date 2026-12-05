@@ -730,6 +730,7 @@ test('paired phones can configure global computer-use consent and read composer 
   for (const [route, method] of [
     ['/api/skills', 'GET'], ['/api/skills/detail', 'GET'], ['/api/skills/mentions', 'POST'],
     ['/api/skills/upload', 'POST'], ['/api/skills/fixture-skill', 'DELETE'],
+    ['/api/skills/export', 'GET'], ['/api/skills/export', 'POST'],
     ['/api/skills/mentions/extra', 'GET'], ['/api/computer-use/status', 'POST'],
     ['/api/skills/commands', 'POST'], ['/api/skills/commands/extra', 'GET'],
     ['/api/computer-use/authorized-apps', 'DELETE'], ['/api/computer-use/authorized-apps/extra', 'PUT'],

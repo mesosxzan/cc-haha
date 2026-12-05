@@ -17,9 +17,9 @@ const CORNER_MASCOT_WIDTH: Record<ThemeMascotScale, string> = {
 }
 
 const HERO_MASCOT_HEIGHT: Record<ThemeMascotScale, number> = {
-  sm: 112,
-  md: 140,
-  lg: 168,
+  sm: 224,
+  md: 280,
+  lg: 336,
 }
 
 function getAmbientWallpaperStyle(source: string, opacity: number): CSSProperties | null {

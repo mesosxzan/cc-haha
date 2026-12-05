@@ -278,6 +278,49 @@ describe('ThemeDiyStudio', () => {
     })
   })
 
+  it('renders the welcome hero mascot at the doubled scale heights while keeping the corner mascot unchanged', () => {
+    const paintMascot = (scale: 'sm' | 'md' | 'lg') => {
+      act(() => {
+        paintCustomThemeOverlay({
+          id: 'hero-scale-theme',
+          baseGround: 'dark',
+          windowBackground: '#091B30',
+          compiledTokens: { '--cc-bg': '#091B30' },
+          visuals: {
+            mascot: { assetId: 'starry-sunflower-mascot', placement: 'both', opacity: 0.42, scale },
+          },
+        }, { persistCache: false, notifyHost: false })
+      })
+    }
+
+    paintMascot('lg')
+    const { unmount } = render(
+      <>
+        <ThemeVisualBackdrop surface="canvas" />
+        <ThemeHeroMascot />
+      </>,
+    )
+    const heroImg = () => screen.getByTestId('theme-mascot-hero').querySelector('img') as HTMLImageElement
+    expect(heroImg().style.height).toBe('336px')
+    expect(screen.getByTestId('theme-mascot-corner').style.width).toBe('clamp(184px, 22vw, 268px)')
+
+    paintMascot('md')
+    expect(heroImg().style.height).toBe('280px')
+
+    paintMascot('sm')
+    expect(heroImg().style.height).toBe('224px')
+
+    unmount()
+    const { unmount: unmountCompact } = render(<ThemeHeroMascot compact />)
+    expect((screen.getByTestId('theme-mascot-hero').querySelector('img') as HTMLImageElement).style.height)
+      .toBe(`${Math.round(224 * 0.72)}px`)
+
+    unmountCompact()
+    act(() => {
+      paintCustomThemeOverlay(null, { persistCache: false, notifyHost: false })
+    })
+  })
+
   it('copies external agent authoring prompt and opens rename dialog when importing a skin pack', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 
 import { DesktopSettings as Settings } from '../pages/Settings'
@@ -62,7 +62,10 @@ const MOCK_FETCH_SKILL_DETAIL = vi.fn()
 const MOCK_CLEAR_SELECTION = vi.fn()
 
 function switchToSkillsTab() {
-  fireEvent.click(screen.getByText('Skills'))
+  // Once the pane is open its page head also reads "Skills"; the rail entry
+  // is the span, so anchor on it to keep re-switching unambiguous.
+  const railEntry = screen.getAllByText('Skills').find((el) => el.tagName === 'SPAN')
+  fireEvent.click(railEntry!)
 }
 
 describe('Settings > Skills tab', () => {
@@ -116,6 +119,33 @@ describe('Settings > Skills tab', () => {
     switchToSkillsTab()
 
     expect(screen.queryByTestId('skill-upload-open')).not.toBeInTheDocument()
+  })
+
+  it('shows the bulk export entry for exportable skills and hides it on public share sessions', () => {
+    const skills = [
+      {
+        name: 'alpha',
+        displayName: 'Alpha Skill',
+        description: 'First skill description',
+        source: 'user' as const,
+        userInvocable: true,
+        contentLength: 400,
+        hasDirectory: true,
+      },
+    ]
+    useSkillStore.setState({ skills })
+    const { unmount } = render(<Settings />)
+    switchToSkillsTab()
+    expect(screen.getByTestId('skill-bulk-export-open')).toBeInTheDocument()
+    unmount()
+    // This file renders without the auto-cleanup hook other suites rely on;
+    // a lingering portal would double every text query below.
+    cleanup()
+
+    publicAccess = true
+    render(<Settings />)
+    switchToSkillsTab()
+    expect(screen.queryByTestId('skill-bulk-export-open')).not.toBeInTheDocument()
   })
 
   it('renders browser summary and grouped skill cards', () => {

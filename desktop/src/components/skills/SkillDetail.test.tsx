@@ -3,7 +3,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import '@testing-library/jest-dom'
 
 vi.mock('../../api/skills', () => ({
-  skillsApi: { delete: vi.fn() },
+  skillsApi: { delete: vi.fn(), exportSkill: vi.fn() },
+}))
+vi.mock('../../lib/downloadBlob', () => ({
+  downloadBlobFile: vi.fn(),
 }))
 vi.mock('../../api/market', () => ({
   marketApi: { uninstall: vi.fn() },
@@ -34,6 +37,7 @@ vi.mock('../chat/CodeViewer', () => ({
 
 import { SkillDetail } from './SkillDetail'
 import { skillsApi } from '../../api/skills'
+import { downloadBlobFile } from '../../lib/downloadBlob'
 import { useSkillStore } from '../../stores/skillStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useUIStore } from '../../stores/uiStore'
@@ -152,5 +156,77 @@ describe('SkillDetail user-skill delete', () => {
     render(<SkillDetail />)
     expect(screen.queryByTestId('user-skill-delete-button')).not.toBeInTheDocument()
     expect(screen.queryByTestId('local-skill-uninstall-button')).not.toBeInTheDocument()
+  })
+})
+
+describe('SkillDetail export', () => {
+  function selectSkill(source: 'user' | 'project' | 'plugin') {
+    useSkillStore.setState({
+      selectedSkill: {
+        meta: {
+          name: 'portable-skill',
+          displayName: 'Portable Skill',
+          description: 'A skill worth taking along',
+          source,
+          userInvocable: true,
+          contentLength: 120,
+          hasDirectory: true,
+        },
+        tree: [{ name: 'SKILL.md', path: 'SKILL.md', type: 'file' }],
+        files: [{ path: 'SKILL.md', content: '# Body', language: 'markdown', isEntry: true }],
+        skillRoot: '/tmp/portable-skill',
+      },
+      selectedSkillContext: '/workspace/project',
+    })
+  }
+
+  beforeEach(() => {
+    useUIStore.setState({ toasts: [] })
+    vi.mocked(skillsApi.exportSkill).mockReset()
+    vi.mocked(downloadBlobFile).mockReset()
+    clearSelection.mockClear()
+  })
+
+  it('exports a user skill as a read-only action: toast, download, selection kept', async () => {
+    const blob = new Blob(['zip'])
+    vi.mocked(skillsApi.exportSkill).mockResolvedValue({ blob, filename: 'portable-skill.zip' })
+    selectSkill('user')
+    render(<SkillDetail />)
+
+    fireEvent.click(screen.getByTestId('skill-detail-export-button'))
+
+    await waitFor(() =>
+      expect(skillsApi.exportSkill).toHaveBeenCalledWith('portable-skill', 'user', '/workspace/project'),
+    )
+    expect(downloadBlobFile).toHaveBeenCalledWith(blob, 'portable-skill.zip')
+    expect(useUIStore.getState().toasts.some((toast) => toast.type === 'success')).toBe(true)
+    // Export is read-only: it must not navigate away or refresh the list.
+    expect(clearSelection).not.toHaveBeenCalled()
+    expect(fetchSkills).not.toHaveBeenCalled()
+  })
+
+  it('offers export for project skills but not for plugin skills', () => {
+    selectSkill('project')
+    const { unmount } = render(<SkillDetail />)
+    expect(screen.getByTestId('skill-detail-export-button')).toBeInTheDocument()
+    unmount()
+
+    selectSkill('plugin')
+    render(<SkillDetail />)
+    expect(screen.queryByTestId('skill-detail-export-button')).not.toBeInTheDocument()
+  })
+
+  it('surfaces export failures as an error toast and keeps the detail open', async () => {
+    vi.mocked(skillsApi.exportSkill).mockRejectedValue(new Error('Skill not found: portable-skill'))
+    selectSkill('user')
+    render(<SkillDetail />)
+
+    fireEvent.click(screen.getByTestId('skill-detail-export-button'))
+
+    await waitFor(() =>
+      expect(useUIStore.getState().toasts.some((toast) => toast.type === 'error')).toBe(true),
+    )
+    expect(downloadBlobFile).not.toHaveBeenCalled()
+    expect(clearSelection).not.toHaveBeenCalled()
   })
 })

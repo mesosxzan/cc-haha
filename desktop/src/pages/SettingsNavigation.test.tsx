@@ -193,6 +193,14 @@ describe('Settings section navigation', () => {
     expect(rail).toHaveClass('border-r')
   })
 
+  it('renders navigation labels at 14px to match the sidebar menu type scale', () => {
+    render(<Settings />)
+
+    // The rail was 13px while the chat sidebar moved to 14px; keep them equal.
+    expect(screen.getByRole('button', { name: 'Model Settings' })).toHaveClass('text-[14px]')
+    expect(screen.getByRole('button', { name: 'General' })).toHaveClass('text-[14px]')
+  })
+
   it('marks only the active navigation item with the V6C active bar and raised glass highlight', () => {
     render(<Settings />)
 

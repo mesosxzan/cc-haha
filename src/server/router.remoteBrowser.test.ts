@@ -267,6 +267,22 @@ describe('remote browser skill routes', () => {
     expect((await request('/api/skills/fixture-skill', 'DELETE')).status).toBe(404)
   })
 
+  test('remote browsers export one skill or a batch as zip downloads', async () => {
+    expect((await request('/api/skills/upload', 'POST', uploadBody)).status).toBe(201)
+
+    const single = await request('/api/skills/export?name=fixture-skill&source=user')
+    expect(single.status).toBe(200)
+    expect(single.headers.get('Content-Type')).toBe('application/zip')
+    expect(single.headers.get('Content-Disposition')).toContain('fixture-skill.zip')
+
+    const batch = await request('/api/skills/export', 'POST', {
+      items: [{ name: 'fixture-skill', source: 'user' }],
+    })
+    expect(batch.status).toBe(200)
+    expect(batch.headers.get('Content-Type')).toBe('application/zip')
+    expect(batch.headers.get('Content-Disposition')).toContain('skills-export-')
+  })
+
   test('rejects unsupported skill route shapes remotely while desktop keeps prior behavior', async () => {
     for (const [pathname, method] of [
       ['/api/skills', 'POST'], ['/api/skills', 'DELETE'],
@@ -274,6 +290,7 @@ describe('remote browser skill routes', () => {
       ['/api/skills/commands', 'DELETE'], ['/api/skills/mentions', 'DELETE'], ['/api/skills/detail', 'DELETE'],
       ['/api/skills/fixture-skill', 'PUT'], ['/api/skills/fixture-skill', 'POST'],
       ['/api/skills/fixture-skill/extra', 'DELETE'], ['/api/skills/upload/extra', 'POST'],
+      ['/api/skills/export', 'DELETE'], ['/api/skills/export', 'PUT'],
     ] as const) {
       expect((await request(pathname, method)).status).toBe(403)
     }

@@ -3507,6 +3507,88 @@ html[data-window-kind='usage-widget'] #root {
   will-change: transform;
 }
 
+/* Bloom overlay for built-in pets that hold a light source (see petGlow.ts). */
+.pet-glow {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: 9999px;
+  mix-blend-mode: screen;
+  opacity: 0.4;
+  transform: translateZ(0);
+}
+
+.pet-glow[data-pet-motion='enabled'] {
+  animation: pet-glow-breathe var(--pet-glow-period, 2.8s) ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+/* A drooping pet should not keep a cheerful sparkle. */
+.pet-glow[data-pet-state='failed'] {
+  animation: none;
+  opacity: 0.16;
+}
+
+@keyframes pet-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.26;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 0.68;
+    transform: scale(1.12);
+  }
+}
+
+/* Second beat: the pearl catches the light now and then, on a slower clock. */
+.pet-glow--sparkle {
+  opacity: 0;
+}
+
+.pet-glow--sparkle[data-pet-motion='enabled'] {
+  animation: pet-glow-sparkle var(--pet-glow-sparkle-period, 6s) linear infinite;
+  will-change: opacity, transform;
+}
+
+.pet-glow--sparkle[data-pet-state='failed'] {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes pet-glow-sparkle {
+  0%,
+  84%,
+  100% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  88% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  92% {
+    opacity: 0.34;
+    transform: scale(1.08);
+  }
+  96% {
+    opacity: 0;
+    transform: scale(1.14);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-glow[data-pet-motion='enabled'] {
+    animation: none;
+    opacity: 0.4;
+  }
+
+  .pet-glow--sparkle[data-pet-motion='enabled'] {
+    animation: none;
+    opacity: 0.32;
+  }
+}
+
 .pet-sprite-stage--single .pet-sprite[data-pet-motion='enabled'][data-pet-motion-state='idle'] {
   animation: pet-motion-idle 3.3s ease-in-out infinite;
 }

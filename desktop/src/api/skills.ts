@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, apiGetBlob, apiPostBlob } from './client'
 import type { SkillMeta, SkillDetail } from '../types/skill'
 import type { SlashCommandOption } from '../types/slashCommand'
 import type { SkillBundleFile } from '../lib/skillBundle'
@@ -49,4 +49,24 @@ export const skillsApi = {
 
   delete: (name: string) =>
     api.delete<{ ok: true; deleted: string }>(`/api/skills/${encodeURIComponent(name)}`),
+
+  exportSkill: async (
+    name: string,
+    source: 'user' | 'project',
+    cwd?: string,
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const query = new URLSearchParams({ name, source })
+    if (cwd) query.set('cwd', cwd)
+    const blob = await apiGetBlob(`/api/skills/export?${query.toString()}`, { timeout: 120_000 })
+    return { blob, filename: `${name}.zip` }
+  },
+
+  exportSkills: async (
+    items: Array<{ name: string; source: 'user' | 'project' }>,
+    cwd?: string,
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const blob = await apiPostBlob('/api/skills/export', { items, ...(cwd ? { cwd } : {}) }, { timeout: 120_000 })
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+    return { blob, filename: `skills-export-${stamp}.zip` }
+  },
 }

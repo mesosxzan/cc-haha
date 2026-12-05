@@ -1447,6 +1447,7 @@ export const jp: Record<TranslationKey, string> = {
   'settings.pets.builtin.bubu': 'レンチを手に、不具合を見つけて直すのが得意な修理ロボット。',
   'settings.pets.builtin.huihui': '歯車を抱え、新しい返信が届くと元気になるビルドロボット。',
   'settings.pets.builtin.kuikui': 'ゴッホの筆による写実的なひまわりの束。机の隅で静かに返信を待つあなたに寄り添います。',
+  'settings.pets.builtin.dragon': '金色の龍玉を抱えた玉色の小龙。静かに返信を待つあなたに寄り添います。',
 
   // Desktop pet window
   'pet.window.noSessions': '進行中のタスクはありません',
@@ -2653,6 +2654,17 @@ export const jp: Record<TranslationKey, string> = {
   'settings.skills.delete.confirmTitle': 'このスキルを削除しますか？',
   'settings.skills.delete.confirmMessage': 'ユーザースキルフォルダーから「{name}」を完全に削除します。この操作は取り消せません。',
   'settings.skills.delete.success': 'スキル「{name}」を削除しました',
+  'settings.skills.export.action': 'エクスポート',
+  'settings.skills.export.exporting': 'エクスポート中…',
+  'settings.skills.export.rowLabel': '{name} をエクスポート',
+  'settings.skills.export.success': 'スキル「{name}」をエクスポートしました',
+  'settings.skills.bulkExport.action': '一括エクスポート',
+  'settings.skills.bulkExport.cancel': 'キャンセル',
+  'settings.skills.bulkExport.selectAll': 'すべて選択',
+  'settings.skills.bulkExport.checkboxLabel': '{name} を選択',
+  'settings.skills.bulkExport.selectedCount': '{count} 件選択中',
+  'settings.skills.bulkExport.exportCount': 'エクスポート ({count})',
+  'settings.skills.bulkExport.success': '{count} 件のスキルをエクスポートしました',
 
   // Settings > Memory
   'settings.tab.memory': 'メモリ',

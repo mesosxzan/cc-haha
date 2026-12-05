@@ -8,6 +8,8 @@ import bubuSpritesheet from '../../assets/pets/bubu-fix/spritesheet.webp'
 import huihuiSpritesheet from '../../assets/pets/huihui-build/spritesheet.webp'
 import kuikuiImage from '../../assets/agent-mascots/agent-mascot-sunflower.png'
 import kuikuiSpritesheet from '../../assets/pets/van-gogh-sunflower/spritesheet.webp'
+import longlongImage from '../../assets/agent-mascots/agent-mascot-dragon.png'
+import longlongSpritesheet from '../../assets/pets/jade-dragon/spritesheet.webp'
 import type { BuiltinPet } from './types'
 
 export const BUILTIN_PETS = [
@@ -65,6 +67,17 @@ export const BUILTIN_PETS = [
     spriteVersionNumber: 2,
     spritesheetUrl: kuikuiSpritesheet,
     accent: '#e8b34a',
+  },
+  {
+    source: 'builtin',
+    id: 'jade-dragon',
+    displayName: '珑珑 Longlong',
+    description: '掌心里捧着一颗金色龙珠的玉色小龙，安安静静陪你等回复。',
+    descriptionKey: 'settings.pets.builtin.dragon',
+    imageUrl: longlongImage,
+    spriteVersionNumber: 2,
+    spritesheetUrl: longlongSpritesheet,
+    accent: '#8fd3d8',
   },
 ] as const satisfies readonly BuiltinPet[]
 

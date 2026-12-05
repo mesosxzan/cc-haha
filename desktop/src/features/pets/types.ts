@@ -9,6 +9,7 @@ export type BuiltinPet = {
     | 'settings.pets.builtin.bubu'
     | 'settings.pets.builtin.huihui'
     | 'settings.pets.builtin.kuikui'
+    | 'settings.pets.builtin.dragon'
   imageUrl: string
   spriteVersionNumber: 2
   spritesheetUrl: string

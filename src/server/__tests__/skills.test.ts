@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { unzipSync } from 'fflate'
 import { getCwdState, setCwdState } from '../../bootstrap/state.js'
 import { enableConfigs } from '../../utils/config.js'
 import { invalidateComputerUseSkillGate } from '../../utils/computerUse/skillGate.js'
@@ -1511,5 +1512,185 @@ describe('Skills API', () => {
     expect(names).not.toContain('hidden-agy-skill')
     expect(names).not.toContain('debug')
     expect(names).not.toContain('simplify')
+  })
+
+  describe('skill export', () => {
+    function exportRequest(query: string): { req: Request; url: URL; segments: string[] } {
+      return makeRequest(`/api/skills/export?${query}`)
+    }
+
+    function batchRequest(body: unknown): { req: Request; url: URL; segments: string[] } {
+      const url = new URL('/api/skills/export', 'http://localhost:3456')
+      const req = new Request(url.toString(), { method: 'POST', body: JSON.stringify(body) })
+      return { req, url, segments: ['api', 'skills', 'export'] }
+    }
+
+    async function zipEntries(response: Response): Promise<Record<string, Uint8Array>> {
+      return unzipSync(new Uint8Array(await response.arrayBuffer()))
+    }
+
+    function centralDirectory(bytes: Uint8Array): Array<{ name: string; versionMadeBy: number; externalAttrs: number }> {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      let eocd = -1
+      for (let at = bytes.byteLength - 22; at >= 0; at -= 1) {
+        if (view.getUint32(at, true) === 0x06054b50) { eocd = at; break }
+      }
+      const count = view.getUint16(eocd + 10, true)
+      let off = view.getUint32(eocd + 16, true)
+      const decoder = new TextDecoder()
+      const entries = []
+      for (let i = 0; i < count; i += 1) {
+        const nameLen = view.getUint16(off + 28, true)
+        entries.push({
+          name: decoder.decode(bytes.subarray(off + 46, off + 46 + nameLen)),
+          versionMadeBy: view.getUint16(off + 4, true),
+          externalAttrs: view.getUint32(off + 38, true),
+        })
+        off += 46 + nameLen + view.getUint16(off + 30, true) + view.getUint16(off + 32, true)
+      }
+      return entries
+    }
+
+    it('exports a user skill losslessly with download headers', async () => {
+      const root = path.join(tmpHome, '.claude', 'skills')
+      const skillMd = '---\nname: Export Me\ndescription: Fixture\n---\nFull body with frontmatter intact.\n'
+      await writeSkill(root, 'export-me', skillMd)
+      // buildFileTree would drop or truncate all three of these; export must not.
+      const bigText = 'x'.repeat(150 * 1024)
+      await fs.writeFile(path.join(root, 'export-me', 'big.txt'), bigText)
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff])
+      await fs.mkdir(path.join(root, 'export-me', 'assets'), { recursive: true })
+      await fs.writeFile(path.join(root, 'export-me', 'assets', 'logo.png'), pngBytes)
+      for (let i = 0; i < 55; i += 1) {
+        await fs.writeFile(path.join(root, 'export-me', `note-${i}.md`), `note ${i}`)
+      }
+
+      const { req, url, segments } = exportRequest('name=export-me&source=user')
+      const response = await handleSkillsApi(req, url, segments)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Content-Type')).toBe('application/zip')
+      expect(response.headers.get('Content-Disposition')).toBe('attachment; filename="export-me.zip"')
+      expect(response.headers.get('Cache-Control')).toBe('no-store')
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+
+      const entries = await zipEntries(response)
+      expect(new TextDecoder().decode(entries['export-me/SKILL.md']!)).toBe(skillMd)
+      expect(new TextDecoder().decode(entries['export-me/big.txt']!)).toBe(bigText)
+      expect(entries['export-me/assets/logo.png']).toEqual(pngBytes)
+      expect(entries['export-me/note-54.md']).toBeDefined()
+      expect(Object.keys(entries)).toHaveLength(58)
+    })
+
+    it('exports skills from the .agents root and project skills by cwd', async () => {
+      await writeSkill(path.join(tmpHome, '.agents', 'skills'), 'agents-skill', '---\ndescription: Agents\n---\nBody')
+      const cwd = path.join(tmpHome, 'proj')
+      await writeSkill(path.join(cwd, '.claude', 'skills'), 'proj-skill', '---\ndescription: Project\n---\nBody')
+
+      const agents = exportRequest('name=agents-skill&source=user')
+      const agentsResponse = await handleSkillsApi(agents.req, agents.url, agents.segments)
+      expect(agentsResponse.status).toBe(200)
+      expect(Object.keys(await zipEntries(agentsResponse))).toEqual(['agents-skill/SKILL.md'])
+
+      const project = exportRequest(`name=proj-skill&source=project&cwd=${encodeURIComponent(cwd)}`)
+      const projectResponse = await handleSkillsApi(project.req, project.url, project.segments)
+      expect(projectResponse.status).toBe(200)
+      expect(Object.keys(await zipEntries(projectResponse))).toEqual(['proj-skill/SKILL.md'])
+
+      const badCwd = exportRequest('name=proj-skill&source=project&cwd=relative/path')
+      expect((await handleSkillsApi(badCwd.req, badCwd.url, badCwd.segments)).status).toBe(400)
+    })
+
+    it('rejects invalid names, non-exportable sources and missing skills', async () => {
+      for (const query of [
+        'source=user',
+        'name=export-me',
+        'name=..%2Fevil&source=user',
+        'name=a%2Fb&source=user',
+        'name=a%5Cb&source=user',
+        'name=export-me&source=plugin',
+        'name=export-me&source=bundled',
+      ]) {
+        const { req, url, segments } = exportRequest(query)
+        expect((await handleSkillsApi(req, url, segments)).status).toBe(400)
+      }
+      const missing = exportRequest('name=no-such-skill&source=user')
+      expect((await handleSkillsApi(missing.req, missing.url, missing.segments)).status).toBe(404)
+
+      const url = new URL('/api/skills/export', 'http://localhost:3456')
+      const del = await handleSkillsApi(new Request(url, { method: 'DELETE' }), url, ['api', 'skills', 'export'])
+      expect(del.status).toBe(405)
+    })
+
+    it('preserves executable bits and skips dotfiles, node_modules and inner symlinks', async () => {
+      const root = path.join(tmpHome, '.claude', 'skills')
+      await writeSkill(root, 'scripted', '---\ndescription: Scripted\n---\nBody')
+      const skillDir = path.join(root, 'scripted')
+      await fs.writeFile(path.join(skillDir, 'run.sh'), '#!/bin/sh\necho hi\n')
+      await fs.chmod(path.join(skillDir, 'run.sh'), 0o755)
+      await fs.writeFile(path.join(skillDir, '.secret'), 'do not export')
+      await fs.mkdir(path.join(skillDir, 'node_modules'), { recursive: true })
+      await fs.writeFile(path.join(skillDir, 'node_modules', 'dep.js'), 'no')
+      const outside = path.join(tmpHome, 'outside.txt')
+      await fs.writeFile(outside, 'outside the skill dir')
+      await fs.symlink(outside, path.join(skillDir, 'escape.txt'))
+
+      const { req, url, segments } = exportRequest('name=scripted&source=user')
+      const response = await handleSkillsApi(req, url, segments)
+      expect(response.status).toBe(200)
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      const entries = unzipSync(bytes)
+      expect(Object.keys(entries).sort()).toEqual(['scripted/SKILL.md', 'scripted/run.sh'])
+      const script = centralDirectory(bytes).find((entry) => entry.name === 'scripted/run.sh')!
+      expect(script.versionMadeBy >> 8).toBe(3)
+      expect((script.externalAttrs >>> 16) & 0o111).toBe(0o111)
+    })
+
+    it('batches mixed sources into one zip and suffixes same-name collisions', async () => {
+      await writeSkill(path.join(tmpHome, '.claude', 'skills'), 'shared', '---\ndescription: User copy\n---\nUser')
+      const cwd = path.join(tmpHome, 'proj')
+      await writeSkill(path.join(cwd, '.claude', 'skills'), 'shared', '---\ndescription: Project copy\n---\nProject')
+      await writeSkill(path.join(cwd, '.claude', 'skills'), 'solo', '---\ndescription: Solo\n---\nSolo')
+
+      const { req, url, segments } = batchRequest({
+        items: [
+          { name: 'shared', source: 'user' },
+          { name: 'shared', source: 'project' },
+          { name: 'solo', source: 'project' },
+          { name: 'shared', source: 'user' }, // duplicate is deduped
+        ],
+        cwd,
+      })
+      const response = await handleSkillsApi(req, url, segments)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Content-Disposition')).toMatch(/^attachment; filename="skills-export-\d{8}-\d{6}\.zip"$/)
+      const entries = await zipEntries(response)
+      expect(Object.keys(entries).sort()).toEqual(['shared-project/SKILL.md', 'shared/SKILL.md', 'solo/SKILL.md'])
+      expect(new TextDecoder().decode(entries['shared/SKILL.md']!)).toContain('User')
+      expect(new TextDecoder().decode(entries['shared-project/SKILL.md']!)).toContain('Project')
+    })
+
+    it('fails the whole batch when any skill is missing or oversized', async () => {
+      await writeSkill(path.join(tmpHome, '.claude', 'skills'), 'present', '---\ndescription: Here\n---\nBody')
+
+      const empty = batchRequest({ items: [] })
+      expect((await handleSkillsApi(empty.req, empty.url, empty.segments)).status).toBe(400)
+
+      const tooMany = batchRequest({
+        items: Array.from({ length: 51 }, (_, i) => ({ name: `skill-${i}`, source: 'user' })),
+      })
+      expect((await handleSkillsApi(tooMany.req, tooMany.url, tooMany.segments)).status).toBe(400)
+
+      const missing = batchRequest({ items: [{ name: 'present', source: 'user' }, { name: 'ghost', source: 'user' }] })
+      const missingResponse = await handleSkillsApi(missing.req, missing.url, missing.segments)
+      expect(missingResponse.status).toBe(404)
+      expect((await missingResponse.json()).message).toContain('ghost')
+
+      const oversized = batchRequest({ items: [{ name: 'big-skill', source: 'user' }] })
+      const bigDir = path.join(tmpHome, '.claude', 'skills', 'big-skill')
+      await fs.mkdir(bigDir, { recursive: true })
+      await fs.writeFile(path.join(bigDir, 'SKILL.md'), '---\ndescription: Big\n---\nBody')
+      await fs.writeFile(path.join(bigDir, 'huge.bin'), Buffer.alloc(6 * 1024 * 1024))
+      expect((await handleSkillsApi(oversized.req, oversized.url, oversized.segments)).status).toBe(400)
+    })
   })
 })

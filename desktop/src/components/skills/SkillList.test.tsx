@@ -1,9 +1,24 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSkillStore } from '../../stores/skillStore'
+import { useUIStore } from '../../stores/uiStore'
+
+let publicAccess = false
+vi.mock('../../lib/publicAccessRuntime', () => ({
+  isPublicAccessRuntime: () => publicAccess,
+}))
+vi.mock('../../api/skills', () => ({
+  skillsApi: { exportSkill: vi.fn(), exportSkills: vi.fn() },
+}))
+vi.mock('../../lib/downloadBlob', () => ({
+  downloadBlobFile: vi.fn(),
+}))
+
+import { skillsApi } from '../../api/skills'
+import { downloadBlobFile } from '../../lib/downloadBlob'
 import { SkillList } from './SkillList'
 
 const fetchSkills = vi.fn()
@@ -12,6 +27,8 @@ const fetchSkillDetail = vi.fn()
 describe('SkillList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    publicAccess = false
+    useUIStore.setState({ toasts: [] })
     useSettingsStore.setState({ locale: 'en' })
     useSessionStore.setState({
       sessions: [
@@ -168,7 +185,9 @@ describe('SkillList', () => {
     // on every skill an existing user already has.
     const badges = screen.getAllByText('.agents')
     expect(badges).toHaveLength(1)
-    expect(screen.getByRole('button', { name: /Shared Skill/ })).toContainElement(badges[0]!)
+    // Anchor on the description: the row's export IconButton also names the
+    // skill, so a name-only regex would match two buttons.
+    expect(screen.getByRole('button', { name: /Lives in \.agents\/skills/ })).toContainElement(badges[0]!)
   })
 
   it('tells a repository-supplied .agents skill apart from one in the home directory', () => {
@@ -202,12 +221,13 @@ describe('SkillList', () => {
 
     render(<SkillList />)
 
+    // Anchor on the description: the export IconButton also names the skill.
     const hintOf = (name: RegExp) =>
       screen.getByRole('button', { name }).querySelector('[title]')?.getAttribute('title') ?? ''
 
-    expect(hintOf(/Home Skill/)).toContain('~/.agents/skills/')
-    expect(hintOf(/Repo Skill/)).not.toContain('~/.agents/skills/')
-    expect(hintOf(/Repo Skill/)).toMatch(/project/i)
+    expect(hintOf(/Installed by another tool/)).toContain('~/.agents/skills/')
+    expect(hintOf(/Shipped inside the checked-out project/)).not.toContain('~/.agents/skills/')
+    expect(hintOf(/Shipped inside the checked-out project/)).toMatch(/project/i)
   })
 
   it('leaves skills without a rootFlavor unbadged', () => {
@@ -231,5 +251,168 @@ describe('SkillList', () => {
 
     expect(screen.getByText('Legacy Skill')).toBeInTheDocument()
     expect(screen.queryByText('.agents')).not.toBeInTheDocument()
+  })
+
+  function seedExportableSkills() {
+    useSkillStore.setState({
+      skills: [
+        {
+          name: 'alpha',
+          displayName: 'Alpha Skill',
+          description: 'First skill description',
+          source: 'user',
+          userInvocable: true,
+          contentLength: 400,
+          hasDirectory: true,
+        },
+        {
+          name: 'beta',
+          displayName: 'Beta Skill',
+          description: 'Second skill description',
+          source: 'project',
+          userInvocable: false,
+          contentLength: 200,
+          hasDirectory: true,
+        },
+        {
+          name: 'telegram:access',
+          displayName: 'Telegram Access',
+          description: 'Plugin-provided access workflow',
+          source: 'plugin',
+          pluginName: 'telegram',
+          userInvocable: true,
+          contentLength: 280,
+          hasDirectory: true,
+        },
+      ],
+    })
+  }
+
+  it('offers a row export only for user/project skills with a directory', () => {
+    seedExportableSkills()
+    render(<SkillList />)
+
+    expect(screen.getByRole('button', { name: 'Export Alpha Skill' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export Beta Skill' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Export Telegram Access' })).not.toBeInTheDocument()
+  })
+
+  it('downloads a single skill from the row action without opening the detail', async () => {
+    const blob = new Blob(['zip'])
+    vi.mocked(skillsApi.exportSkill).mockResolvedValue({ blob, filename: 'alpha.zip' })
+    seedExportableSkills()
+    render(<SkillList />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Alpha Skill' }))
+
+    await waitFor(() =>
+      expect(skillsApi.exportSkill).toHaveBeenCalledWith('alpha', 'user', '/workspace/project'),
+    )
+    expect(downloadBlobFile).toHaveBeenCalledWith(blob, 'alpha.zip')
+    expect(fetchSkillDetail).not.toHaveBeenCalled()
+    expect(useUIStore.getState().toasts.some((toast) => toast.type === 'success')).toBe(true)
+  })
+
+  it('reports row export failures as an error toast', async () => {
+    vi.mocked(skillsApi.exportSkill).mockRejectedValue(new Error('Skill not found: alpha'))
+    seedExportableSkills()
+    render(<SkillList />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Alpha Skill' }))
+
+    await waitFor(() =>
+      expect(useUIStore.getState().toasts.some((toast) => toast.type === 'error')).toBe(true),
+    )
+    expect(downloadBlobFile).not.toHaveBeenCalled()
+  })
+
+  it('enters selection mode where row clicks toggle instead of opening the detail', () => {
+    seedExportableSkills()
+    render(<SkillList />)
+
+    fireEvent.click(screen.getByTestId('skill-bulk-export-open'))
+
+    // The bulk run starts disabled until something is ticked.
+    expect(screen.getByTestId('skill-bulk-export-run')).toBeDisabled()
+    expect(screen.getByText('0 selected')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('Select Alpha Skill'))
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    expect(screen.getByTestId('skill-bulk-export-run')).toBeEnabled()
+
+    // Clicking the row body toggles the same checkbox rather than fetching detail.
+    fireEvent.click(screen.getByRole('button', { name: /First skill description/ }))
+    expect(screen.getByText('0 selected')).toBeInTheDocument()
+    expect(fetchSkillDetail).not.toHaveBeenCalled()
+
+    // Plugin skills cannot be ticked; their row is inert in selection mode.
+    expect(screen.queryByLabelText('Select Telegram Access')).not.toBeInTheDocument()
+  })
+
+  it('selects all exportable skills and exports the batch, leaving selection mode on success', async () => {
+    const blob = new Blob(['zip'])
+    vi.mocked(skillsApi.exportSkills).mockResolvedValue({ blob, filename: 'skills-export.zip' })
+    seedExportableSkills()
+    render(<SkillList />)
+
+    fireEvent.click(screen.getByTestId('skill-bulk-export-open'))
+    fireEvent.click(screen.getByLabelText('Select all'))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('skill-bulk-export-run'))
+
+    await waitFor(() =>
+      expect(skillsApi.exportSkills).toHaveBeenCalledWith(
+        [
+          { name: 'alpha', source: 'user' },
+          { name: 'beta', source: 'project' },
+        ],
+        '/workspace/project',
+      ),
+    )
+    expect(downloadBlobFile).toHaveBeenCalledWith(blob, 'skills-export.zip')
+    // Success leaves selection mode; the toolbar button is back.
+    expect(screen.getByTestId('skill-bulk-export-open')).toBeInTheDocument()
+    expect(screen.queryByTestId('skill-bulk-export-run')).not.toBeInTheDocument()
+    expect(useUIStore.getState().toasts.some((toast) => toast.type === 'success')).toBe(true)
+  })
+
+  it('keeps the selection when a bulk export fails so it can be retried', async () => {
+    vi.mocked(skillsApi.exportSkills).mockRejectedValue(new Error('Skill not found: beta'))
+    seedExportableSkills()
+    render(<SkillList />)
+
+    fireEvent.click(screen.getByTestId('skill-bulk-export-open'))
+    fireEvent.click(screen.getByLabelText('Select all'))
+    fireEvent.click(screen.getByTestId('skill-bulk-export-run'))
+
+    await waitFor(() =>
+      expect(useUIStore.getState().toasts.some((toast) => toast.type === 'error')).toBe(true),
+    )
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+    expect(screen.getByTestId('skill-bulk-export-run')).toBeEnabled()
+  })
+
+  it('cancelling selection mode clears the ticks', () => {
+    seedExportableSkills()
+    render(<SkillList />)
+
+    fireEvent.click(screen.getByTestId('skill-bulk-export-open'))
+    fireEvent.click(screen.getByLabelText('Select Alpha Skill'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.getByTestId('skill-bulk-export-open')).toBeInTheDocument()
+    // Re-entering starts fresh.
+    fireEvent.click(screen.getByTestId('skill-bulk-export-open'))
+    expect(screen.getByText('0 selected')).toBeInTheDocument()
+  })
+
+  it('hides every export entry point from public read-only share sessions', () => {
+    publicAccess = true
+    seedExportableSkills()
+    render(<SkillList />)
+
+    expect(screen.queryByTestId('skill-bulk-export-open')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('skill-row-export')).not.toBeInTheDocument()
   })
 })

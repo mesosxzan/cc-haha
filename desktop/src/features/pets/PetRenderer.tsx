@@ -8,6 +8,7 @@ import {
   type PetAtlasFrame,
   type PetLookDirection,
 } from './petAnimation'
+import { getPetGlow } from './petGlow'
 import type { PetDescriptor } from './types'
 
 type PetRendererProps = {
@@ -276,6 +277,10 @@ export function PetRenderer({
     stageRef,
   })
   const pixelated = pet.source === 'custom' && usesAtlas
+  // Only built-in characters ship a bloom spec; custom pets are untouched.
+  const glow = pet.source === 'builtin' ? getPetGlow(pet.id) : null
+  const glowDiameter = glow ? size * glow.diameter : 0
+  const sparkleDiameter = glow?.sparkle ? size * glow.sparkle.diameter : 0
   const frameOffset = getPetFrameOffset(pet.id, playback.frame, size, height)
   const currentVisual = {
     atlasUrl,
@@ -320,6 +325,40 @@ export function PetRenderer({
         data-pet-column={usesAtlas ? playback.frame.columnIndex : undefined}
         style={style}
       />
+      {glow && (
+        <div
+          aria-hidden="true"
+          data-testid="pet-glow"
+          className="pet-glow"
+          data-pet-motion={effectiveMotionEnabled ? 'enabled' : 'disabled'}
+          data-pet-state={state}
+          style={{
+            width: glowDiameter,
+            height: glowDiameter,
+            left: size * glow.x - glowDiameter / 2,
+            top: height * glow.y - glowDiameter / 2,
+            background: `radial-gradient(circle, ${glow.color} 0%, transparent 68%)`,
+            '--pet-glow-period': `${glow.periodSeconds}s`,
+          } as CSSProperties}
+        />
+      )}
+      {glow?.sparkle && (
+        <div
+          aria-hidden="true"
+          data-testid="pet-glow-sparkle"
+          className="pet-glow pet-glow--sparkle"
+          data-pet-motion={effectiveMotionEnabled ? 'enabled' : 'disabled'}
+          data-pet-state={state}
+          style={{
+            width: sparkleDiameter,
+            height: sparkleDiameter,
+            left: size * glow.x - sparkleDiameter / 2,
+            top: height * glow.y - sparkleDiameter / 2,
+            background: `radial-gradient(circle, ${glow.sparkle.color} 0%, transparent 62%)`,
+            '--pet-glow-sparkle-period': `${glow.sparkle.periodSeconds}s`,
+          } as CSSProperties}
+        />
+      )}
     </div>
   )
 }

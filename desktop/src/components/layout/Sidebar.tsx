@@ -1596,7 +1596,7 @@ export function Sidebar({
                           )}
                         </span>
                         <span
-                          className={`min-w-0 flex-1 truncate text-[12px] font-semibold ${
+                          className={`min-w-0 flex-1 truncate text-[14px] font-semibold ${
                             isHighlightedProject
                               ? 'text-[var(--color-text-primary)]'
                               : 'text-[var(--color-text-secondary)]'
@@ -2544,7 +2544,7 @@ function NavItem({
       aria-label={label}
       aria-current={active ? 'page' : undefined}
       className={`
-        group/nav flex items-center text-[13px] transition-[background-color,color,box-shadow] duration-150
+        group/nav flex items-center text-[14px] transition-[background-color,color,box-shadow] duration-150
         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--color-surface-sidebar)]
         ${collapsed ? 'h-9 w-9 justify-center rounded-[var(--radius-control)] px-0 py-0' : 'h-[30px] w-full min-w-0 gap-2.5 rounded-[var(--radius-control)] pl-3 pr-2'}
         ${active
