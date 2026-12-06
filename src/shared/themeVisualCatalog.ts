@@ -52,7 +52,13 @@ export type CustomThemeVisuals = {
 }
 
 export type BuiltinThemeMascotMeta = {
-  id: 'claude-fable' | 'claude-opus' | 'blossom-dragon-mascot' | 'moonlit-peaks-mascot' | 'starry-sunflower-mascot'
+  id:
+    | 'claude-fable'
+    | 'claude-opus'
+    | 'blossom-dragon-mascot'
+    | 'moonlit-peaks-mascot'
+    | 'starry-sunflower-mascot'
+    | 'starry-dragon-mascot'
   name: string
   nameEn: string
   recommendedGround: 'light' | 'dark'
@@ -61,7 +67,15 @@ export type BuiltinThemeMascotMeta = {
 }
 
 export type BuiltinThemeWallpaperMeta = {
-  id: 'starlight-study' | 'warm-atelier' | 'soft-blossom' | 'grid-blueprint' | 'blossom-dragon-clouds' | 'moonlit-peaks' | 'starry-sunflower-night'
+  id:
+    | 'starlight-study'
+    | 'warm-atelier'
+    | 'soft-blossom'
+    | 'grid-blueprint'
+    | 'blossom-dragon-clouds'
+    | 'moonlit-peaks'
+    | 'starry-sunflower-night'
+    | 'starry-dragon-night'
   name: string
   nameEn: string
   recommendedGround: 'light' | 'dark'
@@ -108,6 +122,14 @@ export const BUILTIN_THEME_MASCOTS: readonly BuiltinThemeMascotMeta[] = [
     recommendedGround: 'dark',
     accentHint: '#F0BE4A',
     description: '普鲁士蓝星夜里厚涂笔触的向日葵立绘，金黄花瓣与旋卷星空，绝配星夜葵语等梵高式暗色皮肤。',
+  },
+  {
+    id: 'starry-dragon-mascot',
+    name: '星夜玉龙',
+    nameEn: 'Starry Jade Dragon',
+    recommendedGround: 'dark',
+    accentHint: '#EFC04E',
+    description: '后印象派厚涂笔触的中国龙立绘，玉青龙鳞配锌金勾边、双爪捧龙珠，绝配星夜龙语等深蓝暗色皮肤。',
   },
 ] as const
 
@@ -160,6 +182,13 @@ export const BUILTIN_THEME_WALLPAPERS: readonly BuiltinThemeWallpaperMeta[] = [
     nameEn: 'Starry Sunflower Night',
     recommendedGround: 'dark',
     description: '后印象派旋卷星空与向日葵金黄笔触的插画壁纸，绝配星夜葵语暗色皮肤。',
+  },
+  {
+    id: 'starry-dragon-night',
+    name: '星夜祥云游龙',
+    nameEn: 'Starry Dragon Night',
+    recommendedGround: 'dark',
+    description: '普鲁士蓝旋卷星空下，中国龙盘于金色祥云之间、月轮高悬的厚涂插画壁纸，绝配星夜龙语暗色皮肤。',
   },
 ] as const
 

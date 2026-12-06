@@ -14,6 +14,8 @@ import blossomDragonWallpaperUrl from '@/assets/theme-skins/blossom-dragon-wallp
 import moonlitPeaksWallpaperUrl from '@/assets/theme-skins/moonlit-peaks-wallpaper.webp'
 import starrySunflowerMascotUrl from '@/assets/theme-skins/starry-sunflower-mascot.webp'
 import starrySunflowerWallpaperUrl from '@/assets/theme-skins/starry-sunflower-wallpaper.webp'
+import starryDragonMascotUrl from '@/assets/theme-skins/starry-dragon-mascot.webp'
+import starryDragonWallpaperUrl from '@/assets/theme-skins/starry-dragon-wallpaper.webp'
 
 export const BUILTIN_MASCOT_URLS: Readonly<Record<string, string>> = {
   'claude-fable': claudeFableUrl,
@@ -21,6 +23,7 @@ export const BUILTIN_MASCOT_URLS: Readonly<Record<string, string>> = {
   'blossom-dragon-mascot': blossomDragonMascotUrl,
   'moonlit-peaks-mascot': moonlitPeaksMascotUrl,
   'starry-sunflower-mascot': starrySunflowerMascotUrl,
+  'starry-dragon-mascot': starryDragonMascotUrl,
 }
 
 /** Image-backed built-in wallpapers (ambient CSS presets resolve separately). */
@@ -28,6 +31,7 @@ export const BUILTIN_WALLPAPER_URLS: Readonly<Record<string, string>> = {
   'blossom-dragon-clouds': blossomDragonWallpaperUrl,
   'moonlit-peaks': moonlitPeaksWallpaperUrl,
   'starry-sunflower-night': starrySunflowerWallpaperUrl,
+  'starry-dragon-night': starryDragonWallpaperUrl,
 }
 
 const MAX_UPLOADED_BLOB_CACHE = 32

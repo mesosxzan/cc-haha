@@ -14,6 +14,7 @@ export type BuiltinThemeSkinId =
   | 'blossom-longyun'
   | 'ye-shan-yue-bai'
   | 'starry-sunflower'
+  | 'starry-dragon'
 
 export type BuiltinThemeSkinPreset = {
   id: BuiltinThemeSkinId
@@ -334,6 +335,73 @@ export const BUILTIN_THEME_SKINS: readonly BuiltinThemeSkinPreset[] = [
       },
       mascot: {
         assetId: 'starry-sunflower-mascot',
+        placement: 'both',
+        opacity: 0.42,
+        scale: 'lg',
+      },
+      chrome: {
+        radiusStyle: 'balanced',
+        surfaceOpacity: 0.93,
+      },
+    },
+  },
+  {
+    id: 'starry-dragon',
+    name: '星夜龙语',
+    nameEn: 'Starry Dragon Whisper',
+    description: '普鲁士蓝星夜为幕，中国龙盘于祥云之间，锌金点睛，后印象派厚涂笔触壁纸与玉青龙立绘。',
+    descriptionEn: 'Prussian-blue starry night with a Chinese dragon coiled through auspicious clouds, zinc-gold accents, impasto wallpaper & a jade dragon mascot',
+    baseGround: 'dark',
+    windowBackground: '#071829',
+    tokens: {
+      '--cc-bg': '#071829',
+      '--cc-paper': '#0A1D33',
+      '--cc-s0': '#030D1A',
+      '--cc-s1': '#0B2137',
+      '--cc-s2': '#102A44',
+      '--cc-user-msg': '#0E2440',
+      '--cc-bd': '#15304A',
+      '--cc-bd2': '#1C3B58',
+      '--cc-bd-strong': '#506C89',
+      '--cc-t1': '#F4EEDD',
+      '--cc-t2': '#AABCCD',
+      '--cc-t3': '#778CA1',
+      '--cc-ac': '#EFC04E',
+      '--v6c-send-fill': '#E5B24C',
+      '--v6c-send-fg': '#0B1E36',
+      '--cc-code': '#0A1D33',
+      '--color-code-keyword': '#EDBE55',
+      '--color-code-string': '#86C6A8',
+      '--color-code-comment': '#6C86A2',
+      '--color-code-function': '#82B7DE',
+      '--color-code-number': '#E28A5F',
+      '--color-code-type': '#C7A3D6',
+    },
+    terminalTokens: {
+      '--color-terminal-bg': '#0A1D33',
+      '--color-terminal-fg': '#F4EEDD',
+      '--color-terminal-cursor': '#EFC04E',
+    },
+    swatch: {
+      sidebar: '#030D1A',
+      background: '#071829',
+      surface: '#0B2137',
+      border: '#15304A',
+      borderStrong: '#1C3B58',
+      text: '#F4EEDD',
+      mutedText: '#778CA1',
+      accent: '#EFC04E',
+    },
+    visuals: {
+      wallpaper: {
+        source: 'starry-dragon-night',
+        scope: 'both',
+        opacity: 0.18,
+        blur: 3,
+        position: 'center',
+      },
+      mascot: {
+        assetId: 'starry-dragon-mascot',
         placement: 'both',
         opacity: 0.42,
         scale: 'lg',

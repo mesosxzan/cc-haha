@@ -81,6 +81,7 @@ describe('themeSkinPackSpec & themeVisualCatalog', () => {
       'blossom-longyun',
       'ye-shan-yue-bai',
       'starry-sunflower',
+      'starry-dragon',
     ])
     for (const skin of BUILTIN_THEME_SKINS) {
       const validation = validateThemeInput({

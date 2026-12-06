@@ -309,7 +309,8 @@ it('lists built-in skins of both grounds on the browser even while following the
   const grid = screen.getByTestId('builtin-claude-skins-grid')
   expect(await within(grid).findByTestId('builtin-theme-card-blossom-longyun')).toBeInTheDocument()
   expect(within(grid).getByTestId('builtin-theme-card-starry-sunflower')).toBeInTheDocument()
-  expect(within(grid).getAllByTestId(/^builtin-theme-card-/)).toHaveLength(5)
+  expect(within(grid).getByTestId('builtin-theme-card-starry-dragon')).toBeInTheDocument()
+  expect(within(grid).getAllByTestId(/^builtin-theme-card-/)).toHaveLength(6)
 })
 
 it('routes a saved skin picked under follow-system to its own ground slot, not the current theme', async () => {

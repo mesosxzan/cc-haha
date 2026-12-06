@@ -281,9 +281,9 @@ describe('ThemeService & Theme APIs', () => {
       builtinAssets: { mascots: Array<{ id: string }>; wallpapers: Array<{ id: string }> }
       uploadedAssets: Array<{ ref: string }>
     }
-    expect(inspectJson.builtinAssets.mascots.map(m => m.id)).toEqual(['claude-fable', 'claude-opus', 'blossom-dragon-mascot', 'moonlit-peaks-mascot', 'starry-sunflower-mascot'])
+    expect(inspectJson.builtinAssets.mascots.map(m => m.id)).toEqual(['claude-fable', 'claude-opus', 'blossom-dragon-mascot', 'moonlit-peaks-mascot', 'starry-sunflower-mascot', 'starry-dragon-mascot'])
     expect(inspectJson.builtinAssets.wallpapers.map(w => w.id)).toContain('starlight-study')
-    expect(inspectJson.builtinAssets.wallpapers.map(w => w.id)).toEqual(expect.arrayContaining(['blossom-dragon-clouds', 'moonlit-peaks', 'starry-sunflower-night']))
+    expect(inspectJson.builtinAssets.wallpapers.map(w => w.id)).toEqual(expect.arrayContaining(['blossom-dragon-clouds', 'moonlit-peaks', 'starry-sunflower-night', 'starry-dragon-night']))
     expect(inspectJson.uploadedAssets.some(a => a.ref === asset.ref)).toBe(true)
 
     // Delete asset cleanly
