@@ -235,6 +235,7 @@ const DEFAULT_TRACE_CAPTURE_SETTINGS: TraceCaptureSettings = {
 
 const initialLocale = getInitialLocale()
 applyDocumentLocale(initialLocale)
+let fetchAllGeneration = 0
 let leanModeSaveVersion = 0
 let leanModePendingSaves = 0
 let leanModeSaveQueue: Promise<void> = Promise.resolve()
@@ -315,6 +316,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   },
 
   fetchAll: async () => {
+    const generation = ++fetchAllGeneration
     const leanModeVersionAtStart = leanModeSaveVersion
     const leanModePendingAtStart = leanModePendingSaves > 0
     const cyberRiskVersionAtStart = cyberRiskSaveVersion
@@ -347,6 +349,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         loadH5AccessSettings(previousH5Access),
         loadTraceCaptureSettings(),
       ])
+      if (generation !== fetchAllGeneration) return
       const desktopTerminal = normalizeDesktopTerminalSettings(userSettings.desktopTerminal)
       lastPersistedDesktopTerminal = desktopTerminal
       // Read-time upgrade: existing settings keep automatic checks enabled
@@ -431,6 +434,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         error: null,
       })
     } catch (error) {
+      if (generation !== fetchAllGeneration) return
       const message =
         error instanceof Error ? error.message : 'Failed to load desktop settings'
       set({ isLoading: false, error: message })
