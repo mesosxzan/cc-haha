@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Palette } from 'lucide-react'
 import { useTranslation, type Locale } from '@/i18n'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { useUIStore } from '@/stores/uiStore'
+import { useUIStore, type SidebarPosition } from '@/stores/uiStore'
 import { useCustomThemeStore } from '@/stores/customThemeStore'
 import { settingsApi } from '@/api/settings'
 import { modelsApi } from '@/api/models'
@@ -12,6 +12,7 @@ import { SelectField, type SelectFieldProps } from '@/components/ui/SelectField'
 import type { ChatSendBehavior, ThemeMode, UserSettings, EffortLevel } from '@/types/settings'
 import { isDarkTheme, isMaxMessageSizeMb } from '@/types/settings'
 import { Input } from '@/components/ui/Input'
+import { isTouchH5Document } from '@/lib/touchH5'
 import { CustomThemeGallery } from '@/features/themeDiy/CustomThemeGallery'
 import { SettingsHelpTopic } from './SettingsHelpTopic'
 
@@ -22,6 +23,8 @@ export function H5GeneralSettings() {
   const settings = useSettingsStore()
   const theme = useUIStore((state) => state.theme)
   const followSystemTheme = useUIStore((state) => state.followSystemTheme)
+  const sidebarPosition = useUIStore((state) => state.sidebarPosition)
+  const setSidebarPosition = useUIStore((state) => state.setSidebarPosition)
   const customThemeState = useCustomThemeStore((state) => state.state)
   const customThemesLoaded = useCustomThemeStore((state) => state.loaded)
   const loadCustomThemes = useCustomThemeStore((state) => state.loadThemes)
@@ -144,6 +147,14 @@ export function H5GeneralSettings() {
             onSelect={(themeId) => void selectCustomTheme(themeId)}
           />
         </SettingsBlock>
+        {!isTouchH5Document() && select<SidebarPosition>(t('settings.general.appearance.sidebarPosition'), {
+          value: sidebarPosition,
+          options: [
+            { value: 'left', label: t('settings.general.appearance.sidebarPositionLeft') },
+            { value: 'right', label: t('settings.general.appearance.sidebarPositionRight') },
+          ],
+          onChange: setSidebarPosition,
+        })}
         {select<Locale>(t('settings.general.languageTitle'), { value: settings.locale, options: languages, onChange: settings.setLocale })}
       </SettingsGroup>
     </SettingsSection>

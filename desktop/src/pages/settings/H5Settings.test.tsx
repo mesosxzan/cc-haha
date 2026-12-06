@@ -54,7 +54,7 @@ const themeSnapshot = (): ThemeStateSnapshot => ({
 beforeEach(() => {
   publicAccess = false
   useSettingsStore.setState({ locale: 'en', outputStyle: 'default', responseLanguage: '', effortLevel: 'high', currentModel: { id: 'fixture-model', name: 'Fixture model', context: '', description: '', supportedReasoningEfforts: ['low', 'high'] } })
-  useUIStore.setState({ activeSettingsTab: 'providers', pendingSettingsTab: null })
+  useUIStore.setState({ activeSettingsTab: 'providers', pendingSettingsTab: null, sidebarPosition: 'left' })
   useProviderStore.setState({ providers: [saved], activeId: null, hasLoadedProviders: true })
   // Skins are shared server state on every runtime, including LAN browsers and
   // the public tunnel; the theme store starts unloaded and fetches via the API.
@@ -365,4 +365,22 @@ it('suppresses the duplicate inline subpage back bar when MobileShell owns back 
   expect(await screen.findByTestId('provider-fixture-provider')).toBeInTheDocument()
   expect(screen.queryByTestId('h5-settings-subpage-backbar')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'All settings' })).not.toBeInTheDocument()
+})
+
+it('lets desktop browser users switch primary sidebar position and hides it on touch H5', () => {
+  render(<H5Settings />)
+
+  const positionSelect = screen.getByLabelText('Primary sidebar position')
+  expect(positionSelect).toHaveValue('left')
+  fireEvent.change(positionSelect, { target: { value: 'right' } })
+  expect(useUIStore.getState().sidebarPosition).toBe('right')
+
+  cleanup()
+  document.documentElement.setAttribute('data-touch-h5', 'true')
+  try {
+    render(<H5Settings />)
+    expect(screen.queryByLabelText('Primary sidebar position')).not.toBeInTheDocument()
+  } finally {
+    document.documentElement.removeAttribute('data-touch-h5')
+  }
 })
