@@ -881,7 +881,9 @@ export type WebSocketData = {
   /** PTY session ids spawned over this terminal socket; closed with the socket. */
   terminalSessionIds?: Set<number>
   browserLiveTabId?: string
+  browserLiveSessionId?: string
   browserLiveDetach?: () => void
+  browserLiveSwitchTab?: (tabId: string) => Promise<string>
   browserLiveClosed?: boolean
   /** True when the WebSocket client connected remotely (remote Desktop or remote H5 browser). */
   remoteClient?: boolean
