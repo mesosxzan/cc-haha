@@ -19,7 +19,13 @@ import { sessionMessageUuid } from '../../utils/sessionMessageInbox.js'
 import { parseSessionCollaborationEnvelope } from '../../utils/sessionCollaborationEnvelope.js'
 import { isShutdownTeamPrompt } from '../../utils/swarm/teamShutdownPrompt.js'
 import { isTeamLeadNotice } from '../../utils/swarm/teamLeadNotice.js'
-import { admitSessionUserTurn, emitSessionTurnEvent } from '../services/sessionTurnEvents.js'
+import {
+  admitSessionUserTurn,
+  clearAuthorizedSessionReferences,
+  emitSessionTurnEvent,
+  recordAuthorizedSessionReferences,
+  resetAuthorizedSessionReferencesForTests,
+} from '../services/sessionTurnEvents.js'
 import { ApiError } from '../middleware/errorHandler.js'
 import type { SessionRuntimeSelection } from '../../shared/sessionDelegation.js'
 import { validateSessionRuntime, resolveSessionRuntime } from '../services/sessionModelCatalog.js'
@@ -1291,6 +1297,9 @@ async function handleUserMessage(
         message.sessionReferences,
         async id => Boolean(await sessionService.getSessionSummary(id)),
       )
+      if (message.sessionReferences?.length) {
+        recordAuthorizedSessionReferences(sessionId, message.sessionReferences.map(ref => ref.sessionId))
+      }
       steerResult = await conversationService.steerAntigravityMessage(
         sessionId,
         steerContent,
@@ -1349,6 +1358,9 @@ async function handleUserMessage(
   const content = await resolveSessionReferenceContext(message.content, message.sessionReferences,
     async id => Boolean(await sessionService.getSessionSummary(id)))
   if (activeUserTurns.get(sessionId) !== activeTurn || activeTurn.cancelled) return
+  if (message.sessionReferences?.length) {
+    recordAuthorizedSessionReferences(sessionId, message.sessionReferences.map(ref => ref.sessionId))
+  }
   let admission: Awaited<ReturnType<typeof admitSessionUserTurn>> | undefined
   if (!collaboration) {
     try {
@@ -2365,6 +2377,7 @@ async function performDesktopClearCommand(
     } else {
       await sessionService.clearSessionTranscript(sessionId, workDir || undefined, permissionMode)
     }
+    clearAuthorizedSessionReferences(sessionId)
     forgetAntigravitySwarmSessionMappingsForSession(sessionId)
   } catch (err) {
     sessionClearInProgress.delete(sessionId)
@@ -7266,6 +7279,7 @@ export function __resetWebSocketHandlerStateForTests(): void {
   runtimeOverrideVersions.clear()
   deferredRuntimeRestarts.clear()
   deferredPermissionModes.clear()
+  resetAuthorizedSessionReferencesForTests()
 }
 
 export function __markPrewarmPendingForTests(sessionId: string): void {

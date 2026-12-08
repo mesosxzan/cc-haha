@@ -1,5 +1,5 @@
 import { handleSideChatsRoute } from './sideChats.js'
-import { emitSessionTurnEvent } from '../services/sessionTurnEvents.js'
+import { clearAuthorizedSessionReferences, emitSessionTurnEvent } from '../services/sessionTurnEvents.js'
 /**
  * Session REST API Routes
  *
@@ -1483,6 +1483,7 @@ async function deleteSession(sessionId: string): Promise<Response> {
     throw error
   }
   closeSessionConnection(sessionId, 'session deleted')
+  clearAuthorizedSessionReferences(sessionId)
   forgetAntigravitySwarmSessionMappingsForSession(sessionId)
   emitSessionTurnEvent({ type: 'deleted', sessionId })
   cleanupAdapterSessionMappings(sessionId)
@@ -1510,6 +1511,7 @@ async function batchDeleteSessions(req: Request): Promise<Response> {
 
   for (const sessionId of result.successes) {
     closeSessionConnection(sessionId, 'session deleted')
+    clearAuthorizedSessionReferences(sessionId)
     forgetAntigravitySwarmSessionMappingsForSession(sessionId)
     emitSessionTurnEvent({ type: 'deleted', sessionId })
     cleanupAdapterSessionMappings(sessionId)
@@ -2072,6 +2074,10 @@ async function rewindSession(req: Request, sessionId: string): Promise<Response>
   const result = body.dryRun
     ? await previewSessionRewind(sessionId, body)
     : await runSessionRewind(sessionId, stopRuntime => executeSessionRewind(sessionId, body, mode, stopRuntime))
+  if (!body.dryRun) {
+    clearAuthorizedSessionReferences(sessionId)
+    sessionService.invalidateSessionListCache()
+  }
 
   return Response.json(result)
 }
