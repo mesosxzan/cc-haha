@@ -930,6 +930,8 @@ export type WebSocketData = {
   terminalSessionIds?: Set<number>
   browserLiveTabId?: string
   browserLiveSessionId?: string
+  browserLiveTarget?: 'workspace' | 'chrome'
+  browserLiveMode?: 'live' | 'pip'
   browserLiveDetach?: () => void
   browserLiveSwitchTab?: (tabId: string) => Promise<string>
   browserLiveClosed?: boolean
