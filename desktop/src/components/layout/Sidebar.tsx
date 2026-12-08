@@ -80,6 +80,7 @@ import {
   type SidebarProjectSortBy,
 } from './sidebarProjectPreferenceStorage'
 import { useSessionListAutoRefresh } from '../../hooks/useSessionListAutoRefresh'
+import { useLiveSessionActivity } from '../../hooks/useLiveSessionActivity'
 import { useSidebarTransition } from '../../hooks/useSidebarTransition'
 import { useTeamRunningSessionIds } from '@/hooks/useTeamRunningSessionIds'
 import { runSessionMarkdownAction, type SessionMarkdownActionMode } from '@/lib/sessionMarkdown'
@@ -151,6 +152,7 @@ export function Sidebar({
   const t = useTranslation()
   const sessions = useSessionStore((s) => s.sessions)
   const projectHistory = useSessionStore((s) => s.projectHistory)
+  const recentHistory = useSessionStore((s) => s.recentHistory)
   const projectSessionTotals = useSessionStore((s) => s.projectSessionTotals)
   const projectArchivedTotals = useSessionStore((s) => s.projectArchivedTotals)
   const isLoading = useSessionStore((s) => s.isLoading)
@@ -191,9 +193,18 @@ export function Sidebar({
   const runningChatSessionIds = useChatStore(useShallow((s) =>
     Object.keys(s.sessions).filter((sessionId) => {
       const sessionState = s.sessions[sessionId]!
-      return sessionState.chatState !== 'idle' || hasRunningBackgroundTasks(sessionState.backgroundAgentTasks)
+      return (
+        sessionState.chatState !== 'idle' ||
+        sessionState.isPreparingTurn === true ||
+        sessionState.cliRunState === 'running' ||
+        hasRunningBackgroundTasks(sessionState.backgroundAgentTasks)
+      )
     })))
+  const connectedChatSessionIds = useChatStore(useShallow((s) =>
+    Object.keys(s.sessions).filter((sessionId) => s.sessions[sessionId]?.connectionState === 'connected'),
+  ))
   const attentionSessionIdList = useChatStore(useShallow((s) => collectAttentionIds(s.sessions)))
+  const liveActivity = useLiveSessionActivity()
   const closeTab = useTabStore((s) => s.closeTab)
   const disconnectSession = useChatStore((s) => s.disconnectSession)
   const fileManagerPlatform = useOpenTargetStore((s) => (
@@ -399,7 +410,7 @@ export function Sidebar({
    * 一份持久化偏好比再引入一个平行开关更省事，也不会有两处互相说不通的状态。
    */
   const isTaskView = projectOrganization === 'time'
-  const showInitialLoading = isLoading && sessions.length === 0
+  const showInitialLoading = (isLoading || (isTaskView && recentHistory.isLoading)) && sessions.length === 0
   const showRefreshLoading = showInitialLoading
   // Every index state is an implementation detail of how the list is loaded,
   // not something the user acts on. Even `degraded` only changes the source
@@ -417,21 +428,59 @@ export function Sidebar({
   // Merged into `runningSessionIds` so the row spinner, task-view grouping, and
   // single/batch archive guards stay consistent with the tab bar (#1524).
   const teamRunningSessionIds = useTeamRunningSessionIds()
-  const runningSessionIds = useMemo(() => {
-    const ids = new Set<string>()
+  const connectedChatSessionIdSet = useMemo(() => new Set(connectedChatSessionIds), [connectedChatSessionIds])
+  const { runningSessionIds, attentionSessionIds } = useMemo(() => {
+    const running = new Set<string>()
+    const attention = new Set<string>(attentionSessionIdList)
     for (const tab of tabs) {
-      if (tab.type === 'session' && tab.status === 'running') ids.add(tab.sessionId)
+      if (tab.type === 'session' && tab.status === 'running') running.add(tab.sessionId)
     }
-    for (const sessionId of runningChatSessionIds) ids.add(sessionId)
-    for (const sessionId of teamRunningSessionIds) ids.add(sessionId)
-    return ids
-  }, [runningChatSessionIds, tabs, teamRunningSessionIds])
-  // 停在权限请求上的会话在 `runningSessionIds` 里也算「没结束」，但它不是在
-  // 干活而是在等人。两个视图都要把这两种状态分开显示。
-  // 判定看挂起的请求记录而不是 `chatState`：`status` / `session_state` 消息会在
-  // 卡片还开着的时候把 chatState 改掉，按它判定会在有卡的会话上熄灯。tab 栏与
-  // 这里共用同一个 `sessionNeedsAttention`，不要各写各的。
-  const attentionSessionIds = useMemo(() => new Set(attentionSessionIdList), [attentionSessionIdList])
+    for (const sessionId of runningChatSessionIds) running.add(sessionId)
+    for (const sessionId of teamRunningSessionIds) running.add(sessionId)
+    // Merge server-reported live activity for sessions this renderer does not
+    // hold a connected socket to (restored unvisited tabs, backgrounded runs,
+    // detached Antigravity ACP wakeups, or sessions active in another window).
+    for (const [sessionId, state] of liveActivity) {
+      if (connectedChatSessionIdSet.has(sessionId)) continue
+      if (state === 'waiting') {
+        attention.add(sessionId)
+        running.add(sessionId)
+      } else {
+        running.add(sessionId)
+      }
+    }
+    return { runningSessionIds: running, attentionSessionIds: attention }
+  }, [attentionSessionIdList, connectedChatSessionIdSet, liveActivity, runningChatSessionIds, tabs, teamRunningSessionIds])
+  const lastMissingLiveFetchKeyRef = useRef('')
+  useEffect(() => {
+    if (liveActivity.size === 0) {
+      lastMissingLiveFetchKeyRef.current = ''
+      return
+    }
+    if (isLoading) return
+    const missingIds = [...liveActivity.keys()].filter((id) => !sessionsById.has(id)).sort()
+    if (missingIds.length === 0) {
+      lastMissingLiveFetchKeyRef.current = ''
+      return
+    }
+    const missingKey = missingIds.join(',')
+    if (lastMissingLiveFetchKeyRef.current === missingKey) return
+    lastMissingLiveFetchKeyRef.current = missingKey
+    void fetchSessions()
+  }, [fetchSessions, isLoading, liveActivity, sessionsById])
+  useEffect(() => {
+    if (!isTaskView || archiveView) return
+    if (!recentHistory.initialized && !recentHistory.isLoading && !recentHistory.error) {
+      void useSessionStore.getState().loadMoreRecentSessions()
+    }
+  }, [archiveView, isTaskView, recentHistory.error, recentHistory.initialized, recentHistory.isLoading])
+  useEffect(() => {
+    if (isTaskView) return
+    useSessionStore.getState().releaseRecentHistory()
+  }, [isTaskView])
+  useEffect(() => () => {
+    useSessionStore.getState().releaseRecentHistory()
+  }, [])
   // Row times ("10m ago") and the task view's day buckets read the clock. They
   // used to refresh as a side effect of re-rendering on every streamed token;
   // a minute tick keeps them current without that.
@@ -1801,7 +1850,21 @@ export function Sidebar({
               fadeTop
               fadeBottom
               onScroll={(event) => {
-                notifyProjectHistoryAtSidebarBottom(event.currentTarget)
+                const el = event.currentTarget
+                if (isTaskView && !archiveView) {
+                  const history = useSessionStore.getState().recentHistory
+                  if (
+                    history.initialized &&
+                    history.hasMore &&
+                    !history.isLoading &&
+                    !history.error &&
+                    el.scrollHeight - el.clientHeight - el.scrollTop <= 96
+                  ) {
+                    void useSessionStore.getState().loadMoreRecentSessions()
+                  }
+                  return
+                }
+                notifyProjectHistoryAtSidebarBottom(el)
               }}
               onScrollCapture={() => {
                 clearGitPrHoverTimers()
@@ -1837,7 +1900,7 @@ export function Sidebar({
                 <div className="px-2 py-4 text-center text-[12px] text-[var(--color-text-tertiary)]">
                   {t('common.loading')}
                 </div>
-              ) : filteredSessions.length === 0 && (isTaskView || visibleProjectGroups.length === 0) && (
+              ) : filteredSessions.length === 0 && !(isTaskView && recentHistory.error) && (isTaskView || visibleProjectGroups.length === 0) && (
                 <div className="px-2 py-2">
                   <EmptyState variant="inline" title={t('sidebar.noSessions')} />
                 </div>
@@ -1867,6 +1930,10 @@ export function Sidebar({
                   onGitPrHoverStart={handleGitPrHoverStart}
                   onGitPrHoverEnd={handleGitPrHoverEnd}
                   onGitPrOpenPopover={handleGitPrOpenPopover}
+                  hasMore={recentHistory.initialized && recentHistory.hasMore}
+                  isLoadingMore={recentHistory.isLoading && !showInitialLoading}
+                  loadMoreError={recentHistory.error}
+                  onLoadMore={() => void useSessionStore.getState().loadMoreRecentSessions()}
                   t={t}
                 />
               ) : (
