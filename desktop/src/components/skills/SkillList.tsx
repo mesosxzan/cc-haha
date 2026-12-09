@@ -64,7 +64,7 @@ function skillSelectionKey(skill: Pick<SkillMeta, 'source' | 'name'>): string {
  * source icons share one neutral tile — the four tinted chips they had were
  * status colors standing in for categories that have no state.
  */
-export function SkillList({ compact = false }: { compact?: boolean }) {
+export function SkillList({ compact = false, externalQuery }: { compact?: boolean; externalQuery?: string }) {
   const { skills, isLoading, error, fetchSkills, fetchSkillDetail } =
     useSkillStore()
   const sessions = useSessionStore((s) => s.sessions)
@@ -73,7 +73,9 @@ export function SkillList({ compact = false }: { compact?: boolean }) {
   const activeSession = sessions.find((session) => session.id === activeSessionId)
   const currentWorkDir = activeSession?.workDir || undefined
   const [searchQuery, setSearchQuery] = useState('')
-  const normalizedSearchQuery = searchQuery.trim().toLocaleLowerCase()
+  const usingExternalQuery = externalQuery !== undefined
+  const effectiveQuery = usingExternalQuery ? externalQuery : searchQuery
+  const normalizedSearchQuery = effectiveQuery.trim().toLocaleLowerCase()
   // Bulk export is transient view state: selection mode never survives
   // navigation (rows toggle instead of opening the detail), so it stays local.
   const [selectionMode, setSelectionMode] = useState(false)
@@ -220,16 +222,18 @@ export function SkillList({ compact = false }: { compact?: boolean }) {
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <SearchField
-              label={t('settings.skills.searchLabel')}
-              placeholder={t('settings.skills.searchPlaceholder')}
-              value={searchQuery}
-              onChange={setSearchQuery}
-              onClear={() => setSearchQuery('')}
-              clearLabel={t('settings.skills.clearSearch')}
-            />
-          </div>
+          {!usingExternalQuery && (
+            <div className="min-w-0 flex-1">
+              <SearchField
+                label={t('settings.skills.searchLabel')}
+                placeholder={t('settings.skills.searchPlaceholder')}
+                value={searchQuery}
+                onChange={setSearchQuery}
+                onClear={() => setSearchQuery('')}
+                clearLabel={t('settings.skills.clearSearch')}
+              />
+            </div>
+          )}
           {canExport && exportableSkills.length > 0 && !selectionMode && (
             <Button
               variant="tonal-outline"
@@ -285,7 +289,7 @@ export function SkillList({ compact = false }: { compact?: boolean }) {
             </div>
           </div>
         )}
-        {normalizedSearchQuery && (
+        {!usingExternalQuery && normalizedSearchQuery && (
           <p className="text-xs text-[var(--color-text-tertiary)]">
             {t('settings.skills.searchResultCount', {
               count: String(filteredSkills.length),
@@ -322,7 +326,7 @@ export function SkillList({ compact = false }: { compact?: boolean }) {
           icon={<SearchX size={20} strokeWidth={1.75} aria-hidden="true" />}
           title={t('settings.skills.noSearchResults')}
           description={t('settings.skills.noSearchResultsHint')}
-          action={{ label: t('settings.skills.clearSearch'), onClick: () => setSearchQuery('') }}
+          action={usingExternalQuery ? undefined : { label: t('settings.skills.clearSearch'), onClick: () => setSearchQuery('') }}
         />
       )}
 
