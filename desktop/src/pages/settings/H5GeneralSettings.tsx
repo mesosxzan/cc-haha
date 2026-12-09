@@ -13,6 +13,7 @@ import type { ChatSendBehavior, ThemeMode, UserSettings, EffortLevel } from '@/t
 import { isDarkTheme, isMaxMessageSizeMb } from '@/types/settings'
 import { Input } from '@/components/ui/Input'
 import { isTouchH5Document } from '@/lib/touchH5'
+import { AUTO_QUESTION_TIMEOUT_OPTIONS } from '../../../../src/shared/autoQuestionSettings'
 import { CustomThemeGallery } from '@/features/themeDiy/CustomThemeGallery'
 import { SettingsHelpTopic } from './SettingsHelpTopic'
 
@@ -197,6 +198,25 @@ export function H5GeneralSettings() {
         </SettingsRow>
         <SettingsSwitchRow disabled={busy} checked={settings.thinkingEnabled} title={t('settings.general.thinkingEnabled')} description={t('settings.general.thinkingDescription')} help={<SettingsHelpTopic topic="thinking" />} onChange={(alwaysThinkingEnabled) => void save({ alwaysThinkingEnabled })} />
         <SettingsSwitchRow disabled={busy} checked={settings.workflowKeywordTriggerEnabled} title={t('settings.general.workflowKeywordEnabled')} description={t('settings.general.workflowKeywordDescription')} help={<SettingsHelpTopic topic="ultracode" />} onChange={(workflowKeywordTriggerEnabled) => void save({ workflowKeywordTriggerEnabled })} />
+        <SettingsSwitchRow
+          disabled={busy}
+          checked={settings.autoQuestion.enabled}
+          title={t('settings.general.autoQuestionEnabled')}
+          description={t('settings.general.autoQuestionHint')}
+          help={<SettingsHelpTopic topic="autoQuestion" />}
+          onChange={(enabled) => void save({ autoQuestion: { ...settings.autoQuestion, enabled } })}
+        />
+        {settings.autoQuestion.enabled && select(t('settings.general.autoQuestionTimeout'), {
+          disabled: busy,
+          value: String(settings.autoQuestion.timeoutMinutes),
+          options: AUTO_QUESTION_TIMEOUT_OPTIONS.map((minutes) => ({
+            value: String(minutes),
+            label: t('settings.general.autoQuestionMinutes', { count: minutes }),
+          })),
+          onChange: (value) => void save({
+            autoQuestion: { ...settings.autoQuestion, timeoutMinutes: Number(value) },
+          }),
+        })}
       </SettingsGroup>
     </SettingsSection>
   </div>
