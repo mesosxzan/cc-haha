@@ -38,6 +38,8 @@ import {
   buildSidebarTaskGroups,
   getSessionProjectKey,
   getSessionWorkspaceLabel,
+  getSessionWorktreeName,
+  isWorktreeSession,
   normalizePathForCompare,
   projectTitle,
 } from './sidebarTaskGroups'
@@ -2358,11 +2360,18 @@ export function Sidebar({
         const hoveredStatus = gitPrStatuses[hoveredGitPr.sessionId]
         if (!hoveredSession || !hoveredStatus) return null
         const canArchive = !runningSessionIds.has(hoveredSession.id) && !attentionSessionIds.has(hoveredSession.id)
+        const hoveredWorktree = isWorktreeSession(hoveredSession) && hoveredSession.workDir
+          ? {
+              name: getSessionWorktreeName(hoveredSession),
+              path: hoveredSession.workDir,
+            }
+          : null
         return (
           <SidebarGitPrPopover
             open
             sessionTitle={hoveredSession.title || t('tabs.untitled')}
             status={hoveredStatus}
+            worktree={hoveredWorktree}
             anchorRect={hoveredGitPr.anchorRect}
             preferLeft={isRightSidebar}
             isRefreshing={Boolean(refreshingGitPrIds[hoveredSession.id])}
