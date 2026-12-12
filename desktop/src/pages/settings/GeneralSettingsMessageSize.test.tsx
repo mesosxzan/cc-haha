@@ -13,6 +13,17 @@ function controls() {
   return { input, save: within(row).getByTestId('message-size-limit-save') }
 }
 
+/**
+ * The General page is tabbed; the message-size row lives in the Workflow tab,
+ * so it is inside a `hidden` panel until that tab is selected. Roles only
+ * resolve once the panel is visible.
+ */
+function renderGeneral() {
+  const view = render(<GeneralSettings />)
+  fireEvent.click(screen.getByTestId('general-tab-workflow'))
+  return view
+}
+
 describe('General settings message size limit', () => {
   beforeEach(() => {
     useSettingsStore.setState({
@@ -34,7 +45,7 @@ describe('General settings message size limit', () => {
   })
 
   it('defaults to 50 MB, explains the range, and saves a custom limit then the default', async () => {
-    render(<GeneralSettings />)
+    renderGeneral()
     const { input, save } = controls()
     expect(input).toHaveValue('')
     expect(input).toHaveAttribute('inputmode', 'numeric')
@@ -59,7 +70,7 @@ describe('General settings message size limit', () => {
   })
 
   it('hydrates the field when settings arrive after mount', async () => {
-    render(<GeneralSettings />)
+    renderGeneral()
     await act(async () => {
       useSettingsStore.setState({ maxMessageSizeMb: 16 })
     })
@@ -68,7 +79,7 @@ describe('General settings message size limit', () => {
 
   it.each(['0', '-1', '1.5', '65', 'abc', '1e3'])('preserves the invalid draft %s and does not submit it', async invalid => {
     useSettingsStore.setState({ maxMessageSizeMb: 6 })
-    await act(async () => { render(<GeneralSettings />) })
+    renderGeneral()
     const { input, save } = controls()
     fireEvent.change(input, { target: { value: invalid } })
     fireEvent.click(save)
@@ -88,7 +99,7 @@ describe('General settings message size limit', () => {
     let reject!: (error: Error) => void
     vi.mocked(settingsApi.updateUser).mockImplementationOnce(() => new Promise((_resolve, rejectSave) => { reject = rejectSave }))
     useSettingsStore.setState({ maxMessageSizeMb: 4 })
-    render(<GeneralSettings />)
+    renderGeneral()
     const { input, save } = controls()
     fireEvent.change(input, { target: { value: '12' } })
     fireEvent.click(save)

@@ -357,7 +357,6 @@ describe('active sponsor providers', () => {
     })))
   })
 
-  it('lets a preset switch protocol while the preset endpoint stays put', async () => {
   it('clears an untouched preset endpoint when switching to an OpenAI protocol', async () => {
     const create = vi.spyOn(providersApi, 'create').mockImplementation(async (input) => ({
       provider: { ...input, id: 'saved-aruhub', apiFormat: input.apiFormat ?? 'anthropic' },

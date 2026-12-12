@@ -1418,7 +1418,7 @@ describe('Sidebar', () => {
     // 14px, matching the settings rail.
     const primaryNav = screen.getByTestId('sidebar-primary-nav')
     expect(within(primaryNav).getByRole('button', { name: 'Scheduled' })).toHaveClass('text-[14px]')
-    expect(within(primaryNav).getByRole('button', { name: 'Extension Market' })).toHaveClass('text-[14px]')
+    expect(within(primaryNav).getByRole('button', { name: 'Plugins' })).toHaveClass('text-[14px]')
     expect(screen.getByText('alpha')).toHaveClass('text-[14px]')
   })
 

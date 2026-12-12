@@ -2232,6 +2232,7 @@ function resolveSessionWorktreeLaunchMeta(
     worktreeSession !== null
 
   return {
+    pendingLaunch,
     sessionBranch,
     worktree,
     materializedWorktree,
@@ -2310,6 +2311,7 @@ async function getGitInfo(sessionId: string): Promise<Response> {
   registerFilesystemAccessRoot(workDir)
   const launchInfo = await sessionService.getSessionLaunchInfo(sessionId).catch(() => null)
   const {
+    pendingLaunch,
     sessionBranch,
     worktree,
     materializedWorktree,
