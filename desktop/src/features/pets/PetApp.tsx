@@ -28,6 +28,7 @@ import {
 } from './petAnimation'
 import { PetActivityPanel } from './PetActivityPanel'
 import { PetRenderer } from './PetRenderer'
+import { getPetMascotScale } from './petScale'
 import {
   buildPetSessionActivities,
   petStatusAnimation,
@@ -339,6 +340,12 @@ export function PetApp() {
   const allPets: readonly PetDescriptor[] = [...BUILTIN_PETS, ...customPets]
   const selectedPet = allPets.find((pet) => pet.id === preferences?.selectedPetId)
     ?? findBuiltinPet(preferences?.selectedPetId ?? '')
+  // The setting is the nominal size; a slim character needs more pixels to read
+  // the same weight (see petScale.ts).
+  const mascotScale = selectedPet?.source === 'builtin'
+    ? getPetMascotScale(selectedPet.id)
+    : 1
+  const mascotSize = Math.round((preferences?.size ?? 0) * mascotScale)
   const showPermissionCard = permissionPanelOpen && permissionActivities.length > 0
   const showTaskCard = !showPermissionCard && (
     Boolean(actionError) || Boolean(preferences?.showTaskPanel && activities.length > 0)
@@ -633,7 +640,7 @@ export function PetApp() {
             <PetRenderer
               pet={selectedPet}
               state={animationState}
-              size={preferences.size}
+              size={mascotSize}
               motionEnabled={preferences.motionEnabled}
               lookDirection={animationState === 'idle'
                 ? lookDirection

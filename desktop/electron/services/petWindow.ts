@@ -19,7 +19,12 @@ import path from 'node:path'
 import { areStorageWritesFrozen } from './storageMaintenance'
 
 export const PET_WINDOW_WIDTH = 384
-export const PET_WINDOW_HEIGHT = 400
+// Tall enough for the tallest mascot plus an expanded activity card, because the
+// window is fixed-size and anything past it is clipped outright. Worst case:
+// the largest setting (192) on a mascot that draws at 1.5x (see petScale.ts) is
+// 192 * 208/192 * 1.5 = 312 tall, plus 12px stack padding, 12px card gap and the
+// 152px expanded card = 488. The extra 8px is breathing room, not arithmetic.
+export const PET_WINDOW_HEIGHT = 496
 export const PET_WINDOW_MARGIN = 24
 export const PET_WINDOW_PARTITION = 'cc-haha-pet'
 export const PET_WINDOW_STATE_FILE = 'pet-window.json'

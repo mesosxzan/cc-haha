@@ -809,4 +809,26 @@ describe('PetApp', () => {
       name: 'pet.window.hideTasks:1',
     })).toBeInTheDocument()
   })
+
+  it('draws a slim mascot larger than the size setting while keeping the setting intact', async () => {
+    mocks.preferences.size = 112
+    mocks.preferences.selectedPetId = 'moonlit-crane'
+    const { container } = render(<PetApp />)
+
+    expect(await screen.findByRole('button', { name: 'pet.window.interact' })).toBeInTheDocument()
+    const stage = container.querySelector<HTMLElement>('.pet-sprite-stage')
+    expect(stage?.style.width).toBe('168px')
+    // 112 * 208/192 * 1.5 — the atlas cell is taller than it is wide.
+    expect(stage?.style.height).toBe('182px')
+  })
+
+  it('keeps an ordinary pet at exactly the size setting', async () => {
+    mocks.preferences.size = 112
+    mocks.preferences.selectedPetId = 'jade-dragon'
+    const { container } = render(<PetApp />)
+
+    expect(await screen.findByRole('button', { name: 'pet.window.interact' })).toBeInTheDocument()
+    const stage = container.querySelector<HTMLElement>('.pet-sprite-stage')
+    expect(stage?.style.width).toBe('112px')
+  })
 })

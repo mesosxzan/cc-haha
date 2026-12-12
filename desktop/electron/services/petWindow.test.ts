@@ -168,11 +168,11 @@ describe('Electron pet window service', () => {
     const workArea = { x: -900, y: 25, width: 900, height: 700 }
     expect(clampPetWindowPosition({ x: -1_200, y: 900 }, workArea)).toEqual({
       x: -900,
-      y: 325,
+      y: 25 + 700 - PET_WINDOW_HEIGHT,
     })
     expect(getPetWindowBounds(workArea, { x: -1_200, y: 900 })).toEqual({
       x: -900,
-      y: 325,
+      y: 25 + 700 - PET_WINDOW_HEIGHT,
       width: PET_WINDOW_WIDTH,
       height: PET_WINDOW_HEIGHT,
     })
@@ -429,7 +429,12 @@ describe('Electron pet window service', () => {
 
     controller.dragWindow(petWindow as never, { phase: 'start', x: 150, y: 180 })
     controller.dragWindow(petWindow as never, { phase: 'move', x: 190, y: 220 })
-    expect(lastDragBounds(petWindow)).toEqual(draggedTo({ x: 140, y: 160 }))
+    // The window is taller than the slack under y=160, so the move lands on the
+    // bottom clamp instead of passing straight through.
+    expect(lastDragBounds(petWindow)).toEqual(draggedTo({
+      x: 140,
+      y: 25 + 575 - PET_WINDOW_HEIGHT,
+    }))
 
     controller.dragWindow(petWindow as never, { phase: 'end', x: 1_000, y: 900 })
     expect(getWorkAreaForPoint).toHaveBeenLastCalledWith({ x: 1_000, y: 900 })
@@ -616,18 +621,21 @@ describe('Electron pet window service', () => {
         load: vi.fn().mockResolvedValue(undefined),
         platform,
         preloadPath: '/app/electron-dist/preload.cjs',
-        readPosition: () => ({ x: -136, y: 160 }),
+        readPosition: () => ({ x: -136, y: 25 + 575 - PET_WINDOW_HEIGHT }),
       })
 
       await controller.show()
-      expect(createWindow).toHaveBeenCalledWith(expect.objectContaining({ x: 0, y: 160 }))
+      expect(createWindow).toHaveBeenCalledWith(expect.objectContaining({
+        x: 0,
+        y: 25 + 575 - PET_WINDOW_HEIGHT,
+      }))
       controller.setInteractiveRegions(petWindow as never, [
         { x: 136, y: 240, width: 112, height: 128 },
       ])
 
       expect(petWindow?.getBounds()).toEqual({
         x: -136,
-        y: 160,
+        y: 25 + 575 - PET_WINDOW_HEIGHT,
         width: PET_WINDOW_WIDTH,
         height: PET_WINDOW_HEIGHT,
       })
@@ -1226,7 +1234,7 @@ describe('Electron pet window service', () => {
     controller.setIgnoreMouseEvents(petWindow as never, true)
 
     expect(petWindow.setShape).toHaveBeenLastCalledWith([
-      { x: 88, y: 208, width: 168, height: 192 },
+      { x: 88, y: 208, width: 168, height: 194 },
     ])
     expect(petWindow.setAlwaysOnTop).toHaveBeenCalledWith(true)
     expect(petWindow.setAlwaysOnTop).toHaveBeenLastCalledWith(true)
