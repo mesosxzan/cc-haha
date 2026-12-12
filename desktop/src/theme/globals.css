@@ -3740,6 +3740,48 @@ html[data-window-kind='usage-widget'] #root {
   will-change: transform;
 }
 
+/* Ambient halo behind built-in pets that sit in a scene (see petAura.ts).
+   z-index 0 keeps it under the sprite: this is the room, not the character. */
+.pet-aura {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 9999px;
+  mix-blend-mode: screen;
+  opacity: var(--pet-aura-opacity, 0.32);
+  transform: translateZ(0);
+}
+
+.pet-aura[data-pet-motion='enabled'] {
+  animation: pet-aura-breathe var(--pet-aura-period, 4.6s) ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+/* A drooping pet sinks into a colder, dimmer pool rather than breathing. */
+.pet-aura[data-pet-state='failed'] {
+  animation: none;
+  opacity: calc(var(--pet-aura-opacity, 0.32) * 0.45);
+}
+
+@keyframes pet-aura-breathe {
+  0%,
+  100% {
+    opacity: calc(var(--pet-aura-opacity, 0.32) * 0.55);
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: var(--pet-aura-opacity, 0.32);
+    transform: scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-aura[data-pet-motion='enabled'] {
+    animation: none;
+    opacity: var(--pet-aura-opacity, 0.32);
+  }
+}
+
 /* Bloom overlay for built-in pets that hold a light source (see petGlow.ts). */
 .pet-glow {
   position: absolute;

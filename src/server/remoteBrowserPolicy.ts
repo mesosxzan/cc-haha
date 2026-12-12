@@ -14,7 +14,7 @@ export type ApiRequestContext = {
 // which asks for suggestions on its session socket, also renders them; turning
 // on the extra per-turn request stays a desktop-only decision.
 const READ_SETTINGS = ['agentTeamsEnabled', 'agentTeamsDefaultForNewSessions', 'alwaysThinkingEnabled', 'workflowKeywordTriggerEnabled', 'nextPromptSuggestionsEnabled', 'autoDreamEnabled', 'skipAutoPermissionPrompt', 'chatSendBehavior', 'outputStyle', 'skipWebFetchPreflight', 'language', 'maxOutputTokensEscalationMode', 'maxMessageSizeMb']
-const WRITE_SETTINGS = new Set(['language', 'chatSendBehavior', 'alwaysThinkingEnabled', 'workflowKeywordTriggerEnabled', 'outputStyle', 'autoQuestion', 'maxMessageSizeMb'])
+const WRITE_SETTINGS = new Set(['language', 'chatSendBehavior', 'alwaysThinkingEnabled', 'workflowKeywordTriggerEnabled', 'outputStyle', 'autoQuestion', 'maxMessageSizeMb', 'skipAutoPermissionPrompt'])
 const REMOTE_BROWSER_USE_WRITE_KEYS = new Set(['enabled', 'preferredTarget', 'consentAcceptedAt'])
 const REMOTE_BROWSER_USE_TARGETS = new Set(['auto', 'workspace', 'chrome'])
 const REMOTE_BROWSER_USE_PUBLIC_KEYS = ['enabled', 'preferredTarget', 'consentAcceptedAt', 'updatedAt'] as const

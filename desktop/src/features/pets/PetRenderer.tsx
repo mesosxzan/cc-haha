@@ -8,6 +8,7 @@ import {
   type PetAtlasFrame,
   type PetLookDirection,
 } from './petAnimation'
+import { buildPetAuraGradient, getPetAura } from './petAura'
 import { getPetGlow } from './petGlow'
 import type { PetDescriptor } from './types'
 
@@ -279,6 +280,8 @@ export function PetRenderer({
   const pixelated = pet.source === 'custom' && usesAtlas
   // Only built-in characters ship a bloom spec; custom pets are untouched.
   const glow = pet.source === 'builtin' ? getPetGlow(pet.id) : null
+  const aura = pet.source === 'builtin' ? getPetAura(pet.id) : null
+  const auraDiameter = aura ? size * aura.diameter : 0
   const glowDiameter = glow ? size * glow.diameter : 0
   const sparkleDiameter = glow?.sparkle ? size * glow.sparkle.diameter : 0
   const frameOffset = getPetFrameOffset(pet.id, playback.frame, size, height)
@@ -309,6 +312,24 @@ export function PetRenderer({
       data-pet-motion-state={playback.motionState}
       style={{ width: size, height }}
     >
+      {aura && (
+        <div
+          aria-hidden="true"
+          data-testid="pet-aura"
+          className="pet-aura"
+          data-pet-motion={effectiveMotionEnabled ? 'enabled' : 'disabled'}
+          data-pet-state={state}
+          style={{
+            width: auraDiameter,
+            height: auraDiameter,
+            left: size * aura.x - auraDiameter / 2,
+            top: height * aura.y - auraDiameter / 2,
+            background: buildPetAuraGradient(aura.color),
+            '--pet-aura-period': `${aura.periodSeconds}s`,
+            '--pet-aura-opacity': aura.opacity,
+          } as CSSProperties}
+        />
+      )}
       <div
         ref={spriteRef}
         role="img"

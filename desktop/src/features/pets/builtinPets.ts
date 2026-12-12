@@ -10,6 +10,8 @@ import kuikuiImage from '../../assets/agent-mascots/agent-mascot-sunflower.png'
 import kuikuiSpritesheet from '../../assets/pets/van-gogh-sunflower/spritesheet.webp'
 import longlongImage from '../../assets/agent-mascots/agent-mascot-dragon.png'
 import longlongSpritesheet from '../../assets/pets/jade-dragon/spritesheet.webp'
+import shuanglingImage from '../../assets/agent-mascots/agent-mascot-crane.png'
+import shuanglingSpritesheet from '../../assets/pets/moonlit-crane/spritesheet.webp'
 import type { BuiltinPet } from './types'
 
 export const BUILTIN_PETS = [
@@ -78,6 +80,17 @@ export const BUILTIN_PETS = [
     spriteVersionNumber: 2,
     spritesheetUrl: longlongSpritesheet,
     accent: '#8fd3d8',
+  },
+  {
+    source: 'builtin',
+    id: 'moonlit-crane',
+    displayName: '霜翎 Shuangling',
+    description: '水墨月白的一只仙鹤，单足立在月下，安静陪你等回复。',
+    descriptionKey: 'settings.pets.builtin.crane',
+    imageUrl: shuanglingImage,
+    spriteVersionNumber: 2,
+    spritesheetUrl: shuanglingSpritesheet,
+    accent: '#c4523a',
   },
 ] as const satisfies readonly BuiltinPet[]
 

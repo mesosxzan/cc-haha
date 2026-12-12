@@ -1556,6 +1556,7 @@ export const zh: Record<TranslationKey, string> = {
   'settings.pets.builtin.huihui': '抱著構建齒輪的小機器人，新回覆一到就精神滿滿。',
   'settings.pets.builtin.kuikui': '梵谷筆下一束寫實的向日葵，安靜地立在桌角陪你等回覆。',
   'settings.pets.builtin.dragon': '掌心裡捧著一顆金色龍珠的玉色小龍，安安靜靜陪你等回覆。',
+  'settings.pets.builtin.crane': '水墨月白的一隻仙鶴，單足立在月下，安靜陪你等回覆。',
 
   // Desktop pet window
   'pet.window.noSessions': '暫無進行中的任務',

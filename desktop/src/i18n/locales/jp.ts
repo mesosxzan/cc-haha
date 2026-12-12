@@ -1557,6 +1557,7 @@ export const jp: Record<TranslationKey, string> = {
   'settings.pets.builtin.huihui': '歯車を抱え、新しい返信が届くと元気になるビルドロボット。',
   'settings.pets.builtin.kuikui': 'ゴッホの筆による写実的なひまわりの束。机の隅で静かに返信を待つあなたに寄り添います。',
   'settings.pets.builtin.dragon': '金色の龍玉を抱えた玉色の小龙。静かに返信を待つあなたに寄り添います。',
+  'settings.pets.builtin.crane': '水墨と月白の丹頂鶴。月の下で片足立ちのまま、静かに返信を待つあなたに寄り添います。',
 
   // Desktop pet window
   'pet.window.noSessions': '進行中のタスクはありません',

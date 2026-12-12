@@ -1556,6 +1556,7 @@ Row 9, all 8 cells: continuing from straight down, turning left through lower-le
   'settings.pets.builtin.huihui': 'A gear-carrying build robot that perks up whenever a new reply arrives.',
   'settings.pets.builtin.kuikui': 'A lifelike Van Gogh bouquet of sunflowers, standing quietly at the corner while you wait.',
   'settings.pets.builtin.dragon': 'A jade-white little dragon cradling a golden pearl, waiting out the reply with you.',
+  'settings.pets.builtin.crane': 'A moon-white ink-painted crane, standing on one leg under the moon while you wait.',
 
   // Desktop pet window
   'pet.window.noSessions': 'No active tasks',

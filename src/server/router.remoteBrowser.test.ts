@@ -198,6 +198,12 @@ describe('remote browser API routing', () => {
     expect(SettingsService.prototype.updateUserSettings).not.toHaveBeenCalled()
   })
 
+  test('lets a remote browser record the Auto mode consent it reads back', async () => {
+    const patch = { skipAutoPermissionPrompt: true }
+    expect((await request('/api/settings/user', 'PUT', patch)).status).toBe(200)
+    expect(SettingsService.prototype.updateUserSettings).toHaveBeenCalledWith(patch)
+  })
+
   test('rechecks waiting questions after automatic answer settings are saved', async () => {
     const refresh = spyOn(conversationService, 'refreshAutoQuestionSettings').mockImplementation(() => {})
     const patch = { autoQuestion: { enabled: true, timeoutMinutes: 5 } }

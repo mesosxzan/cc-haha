@@ -144,6 +144,13 @@ test('remote browsers read and write the message size limit within 1–64 MB or 
   for (const value of [0, -1, 1.5, 65, '8', true, {}]) expect(validateRemoteSettingsPatch({ maxMessageSizeMb: value })).toBe(false)
 })
 
+test('remote browsers can record the Auto mode consent they must read back', () => {
+  expect(projectRemoteSettings({ skipAutoPermissionPrompt: true })).toEqual({ skipAutoPermissionPrompt: true })
+  expect(validateRemoteSettingsPatch({ skipAutoPermissionPrompt: true })).toBe(true)
+  expect(validateRemoteSettingsPatch({ skipAutoPermissionPrompt: false })).toBe(true)
+  for (const value of ['true', 1, null, {}]) expect(validateRemoteSettingsPatch({ skipAutoPermissionPrompt: value })).toBe(false)
+})
+
 test('remote composers can read the desktop team capability without changing it', () => {
   expect(projectRemoteSettings({ agentTeamsEnabled: false, env: { TOKEN: 'hidden' } })).toEqual({ agentTeamsEnabled: false })
   expect(projectRemoteSettings({ agentTeamsEnabled: true })).toEqual({ agentTeamsEnabled: true })

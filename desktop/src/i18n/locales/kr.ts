@@ -1559,6 +1559,7 @@ export const kr: Record<TranslationKey, string> = {
   'settings.pets.builtin.huihui': '기어를 품고 새 답변이 오면 활기를 띠는 빌드 로봇입니다.',
   'settings.pets.builtin.kuikui': '반 고흐의 붓끝에서 나온 사실적인 해바라기 다발. 책상 한켠에서 조용히 답장을 기다립니다.',
   'settings.pets.builtin.dragon': '금빛 여의주를 품은 옥빛 아기 용. 조용히 답장을 기다리는 당신 곁을 지킵니다.',
+  'settings.pets.builtin.crane': '수묵과 월백의 두루미. 달빛 아래 외발로 서서 조용히 답장을 기다리는 당신 곁을 지킵니다.',
 
   // Desktop pet window
   'pet.window.noSessions': '진행 중인 작업이 없습니다',
