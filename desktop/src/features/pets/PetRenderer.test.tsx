@@ -423,37 +423,13 @@ describe('PetRenderer', () => {
     expect(screen.getByTestId('pet-glow')).toHaveAttribute('data-pet-motion', 'disabled')
   })
 
-  it('paints a cool halo behind a pet that sits in a scene', () => {
-    render(<PetRenderer pet={cranePet} state="idle" size={96} motionEnabled />)
-
-    const aura = screen.getByTestId('pet-aura')
-    const auraDiameter = 96 * 1.06
-    expect(Number.parseFloat(aura.style.width)).toBeCloseTo(auraDiameter, 3)
-    expect(Number.parseFloat(aura.style.left)).toBeCloseTo(96 * 0.478 - auraDiameter / 2, 3)
-    expect(Number.parseFloat(aura.style.top)).toBeCloseTo(96 * 208 / 192 * 0.47 - auraDiameter / 2, 3)
-    expect(aura.style.background).toContain('radial-gradient')
-    expect(aura.style.background).toContain('rgba(214, 232, 245, 1)')
-    expect(aura.style.getPropertyValue('--pet-aura-period')).toBe('4.6s')
-    expect(aura.style.getPropertyValue('--pet-aura-opacity')).toBe('0.34')
-    // The halo is scenery: it must sit behind the sprite, never on top of it.
-    expect(aura.previousElementSibling).toBeNull()
-  })
-
-  it('leaves pets without a halo spec untouched', () => {
-    render(<PetRenderer pet={builtinPet} state="idle" size={96} motionEnabled />)
-
-    expect(screen.queryByTestId('pet-aura')).not.toBeInTheDocument()
-  })
-
-  it('stills and dims the halo when the pet droops or motion is off', () => {
-    const { unmount } = render(
-      <PetRenderer pet={cranePet} state="failed" size={96} motionEnabled />,
+  it('draws the crane as a bare sprite, with no halo or bloom layer', () => {
+    const { container } = render(
+      <PetRenderer pet={cranePet} state="idle" size={96} motionEnabled />,
     )
-    expect(screen.getByTestId('pet-aura')).toHaveAttribute('data-pet-state', 'failed')
-    expect(screen.getByTestId('pet-aura')).toHaveAttribute('data-pet-motion', 'enabled')
-    unmount()
 
-    render(<PetRenderer pet={cranePet} state="idle" size={96} motionEnabled={false} />)
-    expect(screen.getByTestId('pet-aura')).toHaveAttribute('data-pet-motion', 'disabled')
+    const stage = container.querySelector('.pet-sprite-stage')
+    expect(stage?.children).toHaveLength(1)
+    expect(stage?.firstElementChild?.className).toBe('pet-sprite')
   })
 })
