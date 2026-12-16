@@ -138,7 +138,7 @@ describe('bundled provider presets', () => {
     expect(preset?.apiKeyUrl).toBeUndefined()
     expect(preset?.promoText).toBeUndefined()
     expect(preset?.featured).toBeUndefined()
-    expect(preset?.baseUrl).toBe('https://api.atlascloud.ai')
+    expect(preset?.baseUrl).toBe('https://api.atlascloud.ai/v1')
     expect(preset?.apiFormat).toBe('openai_chat')
     expect(preset?.authStrategy).toBe('api_key')
     expect(preset?.modelContextWindows?.['deepseek-ai/deepseek-v4-pro']).toBe(1000000)
