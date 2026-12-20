@@ -872,13 +872,27 @@ export function hasMalformedFileHistoryBefore(snapshot: FileHistorySnapshot): bo
   return (snapshot as FileHistorySnapshot & { [malformedFileHistoryBefore]?: true })[malformedFileHistoryBefore] === true
 }
 
-async function ensureSessionDirectory(dirPath: string): Promise<void> {
+async function ensureSessionDirectory(dirPath: string, depth = 0): Promise<void> {
   try {
     await getFsImplementation().mkdir(dirPath)
   } catch (error) {
     // Bun recursive mkdir can report EEXIST for an existing directory
     // (e.g. Windows readonly attribute); the directory is already usable.
     if (getErrnoCode(error) !== 'EEXIST') throw error
+  }
+  try {
+    await fs.stat(dirPath)
+  } catch (error) {
+    if (getErrnoCode(error) !== 'ENOENT' || depth >= 8) throw error
+    let target: string
+    try {
+      // A legacy/dangling project symlink still reports EEXIST from mkdir;
+      // create the missing target so transcript writes resolve.
+      target = path.resolve(path.dirname(dirPath), await fs.readlink(dirPath))
+    } catch {
+      throw error
+    }
+    await ensureSessionDirectory(target, depth + 1)
   }
 }
 

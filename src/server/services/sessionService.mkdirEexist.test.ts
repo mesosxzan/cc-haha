@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { access, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readlink, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getFsImplementation, setFsImplementation } from '../../utils/fsOperations.js'
@@ -44,6 +44,18 @@ test('createSession tolerates Bun-style EEXIST from recursive project directory 
   const session = await new SessionService().createSession(project)
   expect(mkdirCalls).toBe(1)
   await access(join(projectDir, `${session.sessionId}.jsonl`))
+})
+
+test('createSession repairs a dangling project directory symlink before writing', async () => {
+  const projectsDir = join(process.env.CLAUDE_CONFIG_DIR!, 'projects')
+  const projectDir = join(projectsDir, sanitizePath(project))
+  const targetName = '_' + sanitizePath(project).slice(1)
+  await mkdir(projectsDir, { recursive: true })
+  await symlink(targetName, projectDir)
+
+  const session = await new SessionService().createSession(project)
+  expect(await readlink(projectDir)).toBe(targetName)
+  await access(join(projectsDir, targetName, `${session.sessionId}.jsonl`))
 })
 
 test('createSession still surfaces non-EEXIST mkdir failures', async () => {
