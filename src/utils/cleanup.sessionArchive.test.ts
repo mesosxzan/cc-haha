@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { cleanupOldFileHistoryBackups, cleanupOldSessionEnvDirs, cleanupOldSessionFiles } from './cleanup.js'
-import { readSessionArchives, withSessionArchiveLock, writeSessionArchive } from './sessionArchiveStore.js'
+import { pruneSessionArchives, readSessionArchives, withSessionArchiveLock, writeSessionArchive } from './sessionArchiveStore.js'
 import { getFsImplementation } from './fsOperations.js'
 
 let configDir: string
@@ -104,6 +104,46 @@ describe('archived session retention', () => {
     await expect(cleanupOldSessionEnvDirs()).rejects.toThrow()
     for (const file of archived) expect(await readFile(file, 'utf8')).toBe('old preserved fixture\n')
     expect(await readFile(archivePath, 'utf8')).toBe('{broken')
+  })
+})
+
+describe('pruning deleted session archives', () => {
+  async function writeArchiveStates() {
+    const archivePath = join(configDir, 'cc-haha', 'session-archives.json')
+    await mkdir(dirname(archivePath), { recursive: true })
+    await writeFile(archivePath, JSON.stringify({
+      schemaVersion: 1,
+      rootExtension: 'keep-root',
+      sessions: {
+        [archivedId]: { archived: true, futureRecord: 'keep-deleted' },
+        [ordinaryId]: { archived: false, futureRecord: 'keep-other' },
+      },
+    }, null, 2))
+    return archivePath
+  }
+
+  it('drops only deleted session records while preserving unknown archive fields', async () => {
+    const archivePath = await writeArchiveStates()
+    await pruneSessionArchives(configDir, [archivedId, archivedId, ''])
+    const state = readSessionArchives(configDir).state
+    expect(state).toEqual({
+      schemaVersion: 1,
+      rootExtension: 'keep-root',
+      sessions: { [ordinaryId]: { archived: false, futureRecord: 'keep-other' } },
+    } as typeof state)
+    expect(JSON.parse(await readFile(archivePath, 'utf8'))).toEqual({
+      schemaVersion: 1,
+      rootExtension: 'keep-root',
+      sessions: { [ordinaryId]: { archived: false, futureRecord: 'keep-other' } },
+    })
+  })
+
+  it('leaves archive metadata untouched when no deleted id matches', async () => {
+    const archivePath = await writeArchiveStates()
+    const before = await readFile(archivePath, 'utf8')
+    await pruneSessionArchives(configDir, [])
+    await pruneSessionArchives(configDir, ['missing-session'])
+    expect(await readFile(archivePath, 'utf8')).toBe(before)
   })
 })
 

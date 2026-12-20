@@ -74,9 +74,11 @@ import { OPENAI_OFFICIAL_PROVIDER_ID, isOpenAIOfficialProviderId } from './opena
 import { GROK_OFFICIAL_PROVIDER_ID, isGrokOfficialProviderId } from './grokOfficialProvider.js'
 import { shouldHideCommandMetadataContent } from '../../utils/commandMetadata.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
+import { getFsImplementation } from '../../utils/fsOperations.js'
+import { getErrnoCode } from '../../utils/errors.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import { findExplicitProjectRoot, readProjectIdentity } from './projectIdentity.js'
-import { readSessionArchives, withSessionArchiveLock, writeSessionArchive } from '../../utils/sessionArchiveStore.js'
+import { pruneSessionArchives, readSessionArchives, withSessionArchiveLock, writeSessionArchive } from '../../utils/sessionArchiveStore.js'
 import {
   extractGoalCreationTitle,
   extractTranscriptUserTitle,
@@ -868,6 +870,16 @@ const malformedFileHistoryBefore = Symbol('malformed-file-history-before')
 
 export function hasMalformedFileHistoryBefore(snapshot: FileHistorySnapshot): boolean {
   return (snapshot as FileHistorySnapshot & { [malformedFileHistoryBefore]?: true })[malformedFileHistoryBefore] === true
+}
+
+async function ensureSessionDirectory(dirPath: string): Promise<void> {
+  try {
+    await getFsImplementation().mkdir(dirPath)
+  } catch (error) {
+    // Bun recursive mkdir can report EEXIST for an existing directory
+    // (e.g. Windows readonly attribute); the directory is already usable.
+    if (getErrnoCode(error) !== 'EEXIST') throw error
+  }
 }
 
 const ANTIGRAVITY_LIST_INVALIDATE_THROTTLE_MS = 5_000
@@ -5600,7 +5612,7 @@ export class SessionService {
     const dirPath = path.join(this.getProjectsDir(), sanitized)
 
     // Ensure the project directory exists
-    if (persist && this.shouldPersistSession()) await fs.mkdir(dirPath, { recursive: true })
+    if (persist && this.shouldPersistSession()) await ensureSessionDirectory(dirPath)
 
     const filePath = path.join(dirPath, `${sessionId}.jsonl`)
     const now = new Date().toISOString()
@@ -5658,6 +5670,76 @@ export class SessionService {
     this.invalidateSessionListCache()
 
     return { sessionId, workDir: absWorkDir, agentProfile }
+  }
+
+  /**
+   * List every session ID whose logical project root matches `projectRoot`,
+   * including archived and team-worker transcripts. Scans the transcript
+   * files directly so an index that is still building cannot hide sessions
+   * from project removal.
+   */
+  async listProjectSessionIds(projectRoot: string): Promise<string[]> {
+    if (
+      typeof projectRoot !== 'string' ||
+      !projectRoot.trim() ||
+      projectRoot.length > 8192 ||
+      projectRoot.includes('\0')
+    ) {
+      throw ApiError.badRequest('A valid projectRoot is required')
+    }
+    const scope = this.getConfigDir()
+    const ids = new Set<string>()
+    const roots = new Map<string, string | null>()
+    for (const file of await this.discoverSessionFiles(undefined, scope)) {
+      try {
+        const stat = await fs.stat(file.filePath)
+        const summary = await this.getCachedSessionListSummary(file.filePath, file.projectDir, stat, scope)
+        const key = JSON.stringify([
+          summary.worktreeSession?.originalCwd,
+          summary.repository?.repoRoot,
+          summary.repository?.requestedWorkDir,
+          summary.workDir,
+          file.projectDir,
+        ])
+        let root = roots.get(key)
+        if (!roots.has(key)) {
+          root = await this.resolveProjectRootFromSessionMetadata({
+            worktreeSession: summary.worktreeSession,
+            repository: summary.repository,
+            workDir: summary.workDir,
+            fallbackProjectDir: file.projectDir,
+          })
+          roots.set(key, root)
+        }
+        const logicalProjectRoot = root || summary.workDir || file.projectDir || 'unknown'
+        if (logicalProjectRoot === projectRoot) ids.add(file.sessionId)
+      } catch {
+        // Match the normal list: skip unreadable transcripts.
+      }
+    }
+    const memoryPrefix = `${scope}:`
+    for (const [memoryKey, info] of this.memoryLaunchInfo) {
+      if (!memoryKey.startsWith(memoryPrefix)) continue
+      const sessionId = memoryKey.slice(memoryPrefix.length)
+      if (!sessionId) continue
+      try {
+        const root = await this.resolveProjectRootFromSessionMetadata({
+          worktreeSession: info.worktreeSession,
+          repository: info.repository,
+          workDir: info.workDir,
+          fallbackProjectDir: info.projectDir,
+        })
+        const logicalProjectRoot = root || info.workDir || info.projectDir || 'unknown'
+        if (logicalProjectRoot === projectRoot) ids.add(sessionId)
+      } catch {
+        // Ignore unresolvable memory-only rows.
+      }
+    }
+    return [...ids]
+  }
+
+  async pruneDeletedSessionArchives(sessionIds: readonly string[]): Promise<void> {
+    await pruneSessionArchives(this.getConfigDir(), sessionIds)
   }
 
   /**
@@ -5979,7 +6061,7 @@ export class SessionService {
         const resolvedPath = path.resolve(normalizeDriveRootPathForPlatform(fallbackWorkDir))
         const absWorkDir = await fs.realpath(resolvedPath).catch(() => resolvedPath)
         const dirPath = path.join(this.getProjectsDir(), this.sanitizePath(absWorkDir))
-        await fs.mkdir(dirPath, { recursive: true })
+        await ensureSessionDirectory(dirPath)
         found = {
           filePath: path.join(dirPath, `${sessionId}.jsonl`),
           projectDir: this.sanitizePath(absWorkDir),
@@ -6344,7 +6426,7 @@ export class SessionService {
       }
     }
 
-    await fs.mkdir(path.dirname(targetFilePath), { recursive: true })
+    await ensureSessionDirectory(path.dirname(targetFilePath))
 
     const now = new Date().toISOString()
     const entriesToAppend: Record<string, unknown>[] = [{

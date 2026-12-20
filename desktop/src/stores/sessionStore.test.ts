@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { branchMock, createMock, deleteMock, batchDeleteMock, listMock, projectHistoryMock, recentHistoryMock, archiveMock, setPinnedMock, summaryMock, invalidateRecentProjectsCacheMock } = vi.hoisted(() => ({
+const { branchMock, createMock, deleteMock, batchDeleteMock, removeProjectMock, listMock, projectHistoryMock, recentHistoryMock, archiveMock, setPinnedMock, summaryMock, invalidateRecentProjectsCacheMock } = vi.hoisted(() => ({
   branchMock: vi.fn(),
   createMock: vi.fn(),
   deleteMock: vi.fn(),
   batchDeleteMock: vi.fn(),
+  removeProjectMock: vi.fn(),
   listMock: vi.fn(),
   projectHistoryMock: vi.fn(),
   recentHistoryMock: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('../api/sessions', () => ({
     listRecentHistory: recentHistoryMock,
     delete: deleteMock,
     batchDelete: batchDeleteMock,
+    removeProject: removeProjectMock,
     rename: vi.fn(),
     setArchived: archiveMock,
     setPinned: setPinnedMock,
@@ -96,6 +98,7 @@ describe('sessionStore', () => {
     createMock.mockReset()
     deleteMock.mockReset()
     batchDeleteMock.mockReset()
+    removeProjectMock.mockReset()
     listMock.mockReset()
     projectHistoryMock.mockReset()
     recentHistoryMock.mockReset()
@@ -1669,6 +1672,111 @@ describe('sessionStore', () => {
 
     expect(invalidateRecentProjectsCacheMock).not.toHaveBeenCalled()
     expect(useSessionStore.getState().sessions.map((session) => session.id)).toEqual(['session-delete-b'])
+  })
+
+  it('removes a project and all of its session state without touching other projects', async () => {
+    const removedProjectSession = makeSession('remove-a', '2026-05-07T00:00:00.000Z')
+    const otherSession = {
+      ...makeSession('keep-b', '2026-05-07T00:00:01.000Z'),
+      projectPath: '/workspace/other',
+      projectRoot: '/workspace/other',
+      workDir: '/workspace/other',
+    }
+    removeProjectMock.mockResolvedValue({
+      ok: true,
+      projectRoot: '/workspace/project',
+      successes: ['remove-a', 'remove-hidden'],
+      failures: [],
+    })
+    listMock.mockResolvedValue({
+      sessions: [otherSession],
+      total: 1,
+      projects: [{ projectRoot: '/workspace/other', total: 1, archivedTotal: 0 }],
+    })
+    useSessionStore.setState({
+      sessions: [removedProjectSession, otherSession],
+      activeSessionId: 'remove-a',
+      historicalSessionIds: new Set(['remove-hidden']),
+      recentSessionIds: new Set(['remove-a', 'keep-b']),
+      pinnedSessionIds: ['remove-a', 'keep-b'],
+      selectedSessionIds: new Set(['remove-a']),
+      projectSessionTotals: { '/workspace/project': 2, '/workspace/other': 1 },
+      projectArchivedTotals: { '/workspace/project': 1, '/workspace/other': 0 },
+      projectHistory: {
+        '/workspace/project': {
+          isLoading: false,
+          error: null,
+          initialized: true,
+          hasMore: false,
+          nextCursor: null,
+          sessionIds: new Set(['remove-a', 'remove-hidden']),
+          requestId: 1,
+        },
+      },
+      recentHistory: {
+        isLoading: false,
+        error: null,
+        initialized: true,
+        hasMore: false,
+        nextCursor: null,
+        sessionIds: new Set(['remove-a', 'keep-b']),
+        excludedSessionIds: new Set(),
+        requestId: 1,
+        loadedPages: 1,
+      },
+      recentProjectBoundaries: {
+        '/workspace/project': { beforeModifiedAt: '2026-05-07T00:00:00.000Z', beforeId: 'remove-a' },
+      },
+    })
+
+    const result = await useSessionStore.getState().removeProject('/workspace/project')
+
+    expect(removeProjectMock).toHaveBeenCalledWith('/workspace/project')
+    expect(result.ok).toBe(true)
+    expect(invalidateRecentProjectsCacheMock).toHaveBeenCalled()
+    expect(listMock).toHaveBeenCalled()
+    const state = useSessionStore.getState()
+    expect(state.sessions.map((session) => session.id)).toEqual(['keep-b'])
+    expect(state.activeSessionId).toBeNull()
+    expect(state.selectedSessionIds.size).toBe(0)
+    expect(state.historicalSessionIds.has('remove-hidden')).toBe(false)
+    expect(state.recentSessionIds.has('remove-a')).toBe(false)
+    expect(state.recentSessionIds.has('keep-b')).toBe(true)
+    expect(state.pinnedSessionIds).toEqual(['keep-b'])
+    expect(JSON.parse(localStorage.getItem('cc-haha-sidebar-pinned-sessions') ?? '[]')).toEqual(['keep-b'])
+    expect(state.projectSessionTotals).toEqual({ '/workspace/other': 1 })
+    expect(state.projectArchivedTotals).toEqual({ '/workspace/other': 0 })
+    expect(state.projectHistory['/workspace/project']).toBeUndefined()
+    expect(state.recentProjectBoundaries['/workspace/project']).toBeUndefined()
+    expect(state.recentHistory.sessionIds.has('remove-a')).toBe(false)
+    expect(state.recentHistory.sessionIds.has('keep-b')).toBe(true)
+  })
+
+  it('keeps failed sessions when removing a project partially fails', async () => {
+    removeProjectMock.mockResolvedValue({
+      ok: false,
+      projectRoot: '/workspace/project',
+      successes: ['remove-a'],
+      failures: [{ sessionId: 'remove-b', message: 'locked' }],
+    })
+    listMock.mockResolvedValue({
+      sessions: [makeSession('remove-b', '2026-05-07T00:00:01.000Z')],
+      total: 1,
+      projects: [{ projectRoot: '/workspace/project', total: 1, archivedTotal: 0 }],
+    })
+    useSessionStore.setState({
+      sessions: [
+        makeSession('remove-a', '2026-05-07T00:00:00.000Z'),
+        makeSession('remove-b', '2026-05-07T00:00:01.000Z'),
+      ],
+      activeSessionId: 'remove-b',
+      projectSessionTotals: { '/workspace/project': 2 },
+    })
+
+    await useSessionStore.getState().removeProject('/workspace/project')
+
+    expect(useSessionStore.getState().activeSessionId).toBe('remove-b')
+    expect(useSessionStore.getState().sessions.map((session) => session.id)).toEqual(['remove-b'])
   })
 
   it('returns the branched session before the background refresh completes', async () => {

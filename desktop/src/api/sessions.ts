@@ -80,6 +80,9 @@ export type BatchDeleteSessionsResponse = {
     code?: string
   }>
 }
+export type RemoveProjectResponse = BatchDeleteSessionsResponse & {
+  projectRoot: string
+}
 export type SessionGitWorktreeInfo = {
   enabled: boolean
   path: string | null
@@ -779,6 +782,10 @@ export const sessionsApi = {
 
   batchDelete(sessionIds: string[]) {
     return api.post<BatchDeleteSessionsResponse>('/api/sessions/batch-delete', { sessionIds })
+  },
+
+  removeProject(projectRoot: string) {
+    return api.post<RemoveProjectResponse>('/api/sessions/remove-project', { projectRoot })
   },
 
   rename(sessionId: string, title: string) {

@@ -169,6 +169,7 @@ export function Sidebar({
   const fetchSessions = useSessionStore((s) => s.fetchSessions)
   const deleteSession = useSessionStore((s) => s.deleteSession)
   const deleteSessions = useSessionStore((s) => s.deleteSessions)
+  const removeProject = useSessionStore((s) => s.removeProject)
   const isBatchMode = useSessionStore((s) => s.isBatchMode)
   const selectedSessionIds = useSessionStore((s) => s.selectedSessionIds)
   const enterBatchMode = useSessionStore((s) => s.enterBatchMode)
@@ -227,6 +228,8 @@ export function Sidebar({
   const [projectHeaderSubmenu, setProjectHeaderSubmenu] = useState<{ type: 'organize' | 'sort'; x: number; y: number } | null>(null)
   const [pendingDeleteSessionId, setPendingDeleteSessionId] = useState<string | null>(null)
   const [pendingBatchDeleteSessionIds, setPendingBatchDeleteSessionIds] = useState<string[] | null>(null)
+  const [pendingRemoveProject, setPendingRemoveProject] = useState<{ key: string; title: string; sessionCount: number } | null>(null)
+  const [isRemovingProject, setIsRemovingProject] = useState(false)
   const [isBatchDeleting, setIsBatchDeleting] = useState(false)
   const [isBatchArchiving, setIsBatchArchiving] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -1273,6 +1276,94 @@ export function Sidebar({
       message: t('sidebar.projectHidden', { project: project.title }),
     })
   }, [addToast, hiddenProjectKeys, persistSidebarProjectPreferences, pinnedProjectKeys, projectOrder, projectOrganization, projectSortBy, t])
+
+  const requestRemoveProject = useCallback((project: ProjectGroup) => {
+    setProjectContextMenu(null)
+    if (project.key === 'unknown') return
+    const total = (projectSessionTotals[project.key] ?? 0) + (projectArchivedTotals[project.key] ?? 0)
+    setPendingRemoveProject({
+      key: project.key,
+      title: project.title,
+      sessionCount: total > 0 ? total : project.sessions.length,
+    })
+  }, [projectArchivedTotals, projectSessionTotals])
+
+  const confirmRemoveProject = useCallback(async () => {
+    if (!pendingRemoveProject) return
+    const { key, title, sessionCount } = pendingRemoveProject
+    setIsRemovingProject(true)
+    try {
+      const result = await removeProject(key)
+      prunePinnedSessions(result.successes)
+      for (const sessionId of result.successes) {
+        disconnectSession(sessionId)
+        releaseWorkspaceSession(sessionId)
+        closeTab(sessionId)
+      }
+
+      if (result.failures.length === 0) {
+        // The server already dropped the project's cc-haha preference entries.
+        // Update only the local cache so no stale key can be re-uploaded.
+        const nextOrder = projectOrder.filter((item) => item !== key)
+        const nextPinnedProjects = pinnedProjectKeys.filter((item) => item !== key)
+        const nextHiddenProjects = new Set([...hiddenProjectKeys].filter((item) => item !== key))
+        const nextCollapsedProjects = new Set([...collapsedProjectKeys].filter((item) => item !== key))
+        setProjectOrder(nextOrder)
+        setPinnedProjectKeys(nextPinnedProjects)
+        setHiddenProjectKeys(nextHiddenProjects)
+        setCollapsedProjectKeys(nextCollapsedProjects)
+        writeCachedSidebarProjectPreferences(normalizeSidebarProjectPreferences({
+          projectOrder: nextOrder,
+          pinnedProjects: nextPinnedProjects,
+          pinnedSessions: useSessionStore.getState().pinnedSessionIds,
+          hiddenProjects: [...nextHiddenProjects],
+          projectOrganization,
+          projectSortBy,
+        }))
+        writeStoredProjectCollapsed(nextCollapsedProjects)
+        void resetProjectDisplayName(key).catch(() => undefined)
+        if (archiveView?.projectRoot === key) setArchiveView(null)
+        if (projectEditor?.logicalRoot === key) closeProjectEditor()
+      }
+
+      if (result.failures.length > 0) {
+        addToast({
+          type: 'error',
+          message: t('sidebar.removeProjectFailed', { count: result.failures.length }),
+        })
+      } else {
+        addToast({
+          type: 'success',
+          message: t('sidebar.removeProjectSucceeded', { project: title, count: result.successes.length }),
+        })
+      }
+      setPendingRemoveProject(null)
+    } catch (error) {
+      addToast({
+        type: 'error',
+        message: error instanceof Error ? error.message : t('sidebar.removeProjectFailed', { count: sessionCount }),
+      })
+    } finally {
+      setIsRemovingProject(false)
+    }
+  }, [
+    addToast,
+    archiveView,
+    closeProjectEditor,
+    closeTab,
+    collapsedProjectKeys,
+    disconnectSession,
+    hiddenProjectKeys,
+    pendingRemoveProject,
+    pinnedProjectKeys,
+    projectEditor,
+    projectOrder,
+    projectOrganization,
+    projectSortBy,
+    prunePinnedSessions,
+    removeProject,
+    t,
+  ])
 
   const copyRemoteProjectPath = useCallback(async (project: ProjectGroup) => {
     setProjectContextMenu(null)
@@ -2665,6 +2756,18 @@ export function Sidebar({
             >
               {t(hidden ? 'sidebar.restoreProjectToSidebar' : 'sidebar.hideProjectFromSidebar')}
             </SidebarMenuItem>
+            {project.key !== 'unknown' && (
+              <>
+                <div className="mx-1 my-1 border-t border-[var(--color-border)]" role="separator" />
+                <SidebarMenuItem
+                  icon={<Trash2 size={16} strokeWidth={ICON_STROKE} aria-hidden="true" />}
+                  onClick={() => requestRemoveProject(project)}
+                  danger
+                >
+                  {t('sidebar.removeProject')}
+                </SidebarMenuItem>
+              </>
+            )}
           </div>,
           document.body,
         )
@@ -2753,6 +2856,24 @@ export function Sidebar({
         )
       })()}
 
+      <ConfirmDialog
+        open={pendingRemoveProject !== null}
+        onClose={() => {
+          if (!isRemovingProject) setPendingRemoveProject(null)
+        }}
+        onConfirm={confirmRemoveProject}
+        title={t('sidebar.removeProject')}
+        body={pendingRemoveProject
+          ? t('sidebar.confirmRemoveProject', {
+              project: pendingRemoveProject.title,
+              count: pendingRemoveProject.sessionCount,
+            })
+          : ''}
+        confirmLabel={t('sidebar.removeProject')}
+        cancelLabel={t('common.cancel')}
+        confirmVariant="danger"
+        loading={isRemovingProject}
+      />
       <ConfirmDialog
         open={pendingDeleteSessionId !== null}
         onClose={() => setPendingDeleteSessionId(null)}

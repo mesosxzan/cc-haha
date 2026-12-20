@@ -6,6 +6,7 @@ import {
   type CreateSessionRequest,
   type ProjectSessionHistoryParams,
   type ProjectSessionHistoryResponse,
+  type RemoveProjectResponse,
 } from '../api/sessions'
 import { ApiError } from '../api/client'
 import { useSessionRuntimeStore } from './sessionRuntimeStore'
@@ -110,6 +111,8 @@ type SessionStore = {
   ) => Promise<BranchSessionResult>
   deleteSession: (id: string) => Promise<void>
   deleteSessions: (ids: string[]) => Promise<BatchDeleteSessionsResponse>
+  /** Removes a project's sessions and preferences; the project folder is never touched. */
+  removeProject: (projectRoot: string) => Promise<RemoveProjectResponse>
   enterBatchMode: () => void
   exitBatchMode: () => void
   toggleSessionSelected: (id: string) => void
@@ -1108,6 +1111,52 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       }
     })
     if (nextPinnedToCache !== null) writeStoredSessionPins(nextPinnedToCache)
+    return result
+  },
+
+  removeProject: async (projectRoot: string) => {
+    const result = await sessionsApi.removeProject(projectRoot)
+    const failedIds = new Set(result.failures.map((failure) => failure.sessionId))
+    const removedIds = new Set(result.successes)
+    for (const session of get().sessions) {
+      if (failedIds.has(session.id)) continue
+      const root = session.projectRoot || session.workDir || session.projectPath
+      if (root === projectRoot) removedIds.add(session.id)
+    }
+    const removed = [...removedIds]
+    await releaseDeletedSessions(removed)
+    removePinMutationsForSessions(removed)
+    projectHistoryRequests.get(projectRoot)?.controller.abort()
+    projectHistoryRequests.delete(projectRoot)
+    let nextPinnedToCache: string[] | null = null
+    set((s) => {
+      const nextPinned = removed.length > 0
+        ? s.pinnedSessionIds.filter((pinnedId) => !removedIds.has(pinnedId))
+        : s.pinnedSessionIds
+      if (nextPinned.length !== s.pinnedSessionIds.length) nextPinnedToCache = nextPinned
+      const { [projectRoot]: _removedHistory, ...projectHistory } = s.projectHistory
+      const { [projectRoot]: _removedBoundary, ...recentProjectBoundaries } = s.recentProjectBoundaries
+      const { [projectRoot]: _removedTotal, ...projectSessionTotals } = s.projectSessionTotals
+      const { [projectRoot]: _removedArchivedTotal, ...projectArchivedTotals } = s.projectArchivedTotals
+      return {
+        sessions: s.sessions.filter((session) => !removedIds.has(session.id)),
+        historicalSessionIds: removeIdsFromSet(s.historicalSessionIds, removed),
+        recentSessionIds: removeIdsFromSet(s.recentSessionIds, removed),
+        locallyCreatedEmptySessionIds: removeIdsFromSet(s.locallyCreatedEmptySessionIds, removed),
+        pinnedSessionIds: nextPinned,
+        projectHistory: removeProjectHistorySessionIds(projectHistory, removed),
+        recentHistory: removeRecentHistorySessionIds(s.recentHistory, removed),
+        recentProjectBoundaries,
+        projectSessionTotals,
+        projectArchivedTotals,
+        activeSessionId: s.activeSessionId && removedIds.has(s.activeSessionId) ? null : s.activeSessionId,
+        selectedSessionIds: removeIdsFromSet(s.selectedSessionIds, removed),
+        sessionListRequestId: ++fetchSessionsRequestId,
+        isLoading: false,
+      }
+    })
+    if (nextPinnedToCache !== null) writeStoredSessionPins(nextPinnedToCache)
+    await get().fetchSessions()
     return result
   },
 

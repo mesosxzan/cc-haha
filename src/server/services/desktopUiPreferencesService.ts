@@ -850,6 +850,50 @@ export class DesktopUiPreferencesService {
     })
   }
 
+  /**
+   * Remove every desktop preference tied to a project (ordering, pin/hidden
+   * state, display name, explicit root, extra directories). Only preference
+   * JSON is touched; the project folder on disk is never modified.
+   */
+  async removeProject(projectKey: unknown): Promise<DesktopUiPreferences> {
+    if (
+      typeof projectKey !== 'string' ||
+      !projectKey.trim() ||
+      projectKey.length > 8192 ||
+      projectKey.includes('\0')
+    ) {
+      throw ApiError.badRequest('A valid projectRoot is required')
+    }
+    const filePath = this.getPreferencesPath()
+    const configDir = this.getConfigDir()
+    return this.withWriteLock(filePath, async () => withSessionArchiveLock(configDir, async () => {
+      const { preferences } = await this.readPreferences()
+      const sidebar = normalizeSidebarProjectPreferences(preferences.sidebar)
+      const projectDisplayNames = normalizeProjectDisplayNames(preferences.projectDisplayNames)
+      delete projectDisplayNames[projectKey]
+      const projectAdditionalDirectories = { ...preferences.projectAdditionalDirectories }
+      delete projectAdditionalDirectories[projectKey]
+      const nextPreferences: DesktopUiPreferences = {
+        ...preferences,
+        schemaVersion: preferences.schemaVersion,
+        sidebar: normalizeSidebarProjectPreferences({
+          ...sidebar,
+          projectOrder: sidebar.projectOrder.filter((key) => key !== projectKey),
+          pinnedProjects: sidebar.pinnedProjects.filter((key) => key !== projectKey),
+          hiddenProjects: sidebar.hiddenProjects.filter((key) => key !== projectKey),
+        }),
+        profile: normalizeProfilePreferences(preferences.profile),
+        pet: normalizeDesktopPetPreferences(preferences.pet),
+        voiceInput: normalizeVoicePreferences(preferences.voiceInput),
+        projectDisplayNames,
+        explicitProjectRoots: preferences.explicitProjectRoots.filter((root) => root !== projectKey),
+        projectAdditionalDirectories,
+      }
+      await this.writePreferences(nextPreferences)
+      return nextPreferences
+    }))
+  }
+
   async updateProjectDisplayName(value: unknown): Promise<{
     projectKey: string
     displayName: string | null

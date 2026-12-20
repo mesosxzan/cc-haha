@@ -29,6 +29,7 @@ import { clearAuthorizedSessionReferences, emitSessionTurnEvent } from '../servi
  *   POST   /api/sessions/:id/review/stage|unstage|stage-hunk|unstage-hunk|revert — 真实 Git 写操作
  *   POST   /api/sessions            — 创建新会话
  *   POST   /api/sessions/batch-delete — 批量删除会话
+ *   POST   /api/sessions/remove-project — 移除项目及其全部会话（不删除项目文件夹）
  *   DELETE /api/sessions/:id        — 删除会话
  *   PATCH  /api/sessions/:id        — 重命名会话
  *   PATCH  /api/sessions/:id/archive — 归档或恢复会话（保留全部内容）
@@ -39,6 +40,7 @@ import * as path from 'node:path'
 import { handleSideQuestionRoute } from './sideQuestions.js'
 import { handlePromptOptimizeRoute } from './promptOptimize.js'
 import { sessionService } from '../services/sessionService.js'
+import { DesktopUiPreferencesService } from '../services/desktopUiPreferencesService.js'
 import {
   loadRenderedSessionMediaImage,
   loadRenderedToolImage,
@@ -195,6 +197,17 @@ export async function handleSessionsApi(
         )
       }
       return await batchDeleteSessions(req)
+    }
+
+    // Special collection route: /api/sessions/remove-project
+    if (sessionId === 'remove-project') {
+      if (req.method !== 'POST') {
+        return Response.json(
+          { error: 'METHOD_NOT_ALLOWED', message: `Method ${req.method} not allowed` },
+          { status: 405 }
+        )
+      }
+      return await removeProjectSessions(req)
     }
 
     if (sessionId === 'power-activity-lease') return handlePowerActivityLease(req)
@@ -1759,6 +1772,65 @@ async function batchDeleteSessions(req: Request): Promise<Response> {
 
   return Response.json({
     ok: result.failures.length === 0,
+    successes: result.successes,
+    failures: result.failures,
+  })
+}
+
+async function removeProjectSessions(req: Request): Promise<Response> {
+  let parsed: unknown
+  try {
+    parsed = await req.json()
+  } catch {
+    throw ApiError.badRequest('Invalid JSON body')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw ApiError.badRequest('A valid projectRoot is required')
+  }
+  const { projectRoot } = parsed as { projectRoot?: unknown }
+  if (
+    typeof projectRoot !== 'string' ||
+    !projectRoot.trim() ||
+    projectRoot.length > 8192 ||
+    projectRoot.includes('\0')
+  ) {
+    throw ApiError.badRequest('A valid projectRoot is required')
+  }
+
+  const sessionIds = await sessionService.listProjectSessionIds(projectRoot)
+  if (sessionIds.length > 0) {
+    conversationService.markSessionsDeleted(sessionIds)
+  }
+  const result = sessionIds.length > 0
+    ? await sessionService.deleteSessions(sessionIds)
+    : { successes: [] as string[], failures: [] as Array<{ sessionId: string; message: string; code?: string }> }
+
+  if (result.failures.length > 0) {
+    conversationService.unmarkSessionsDeleted(result.failures.map((failure) => failure.sessionId))
+  }
+
+  for (const sessionId of result.successes) {
+    closeSessionConnection(sessionId, 'session deleted')
+    clearAuthorizedSessionReferences(sessionId)
+    forgetAntigravitySwarmSessionMappingsForSession(sessionId)
+    emitSessionTurnEvent({ type: 'deleted', sessionId })
+    cleanupAdapterSessionMappings(sessionId)
+    void endTeamsForParent(sessionId).catch(error => console.error(`[Sessions] Failed to end the removed session's team: ${error}`))
+  }
+  if (result.successes.length > 0) {
+    recentProjectsCache = null
+    await sessionService.pruneDeletedSessionArchives(result.successes).catch(() => undefined)
+  }
+  if (result.failures.length === 0) {
+    // Removes only cc-haha preference entries (sidebar order/pins/hidden,
+    // display name, explicit root and extra directories). No filesystem
+    // directory or project file is ever deleted here.
+    await new DesktopUiPreferencesService().removeProject(projectRoot)
+  }
+
+  return Response.json({
+    ok: result.failures.length === 0,
+    projectRoot,
     successes: result.successes,
     failures: result.failures,
   })

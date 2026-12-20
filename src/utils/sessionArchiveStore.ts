@@ -67,15 +67,7 @@ export function readSessionArchives(configDir: string): Snapshot {
   return snapshot
 }
 
-/** Synchronous read-modify-rename keeps the final activity check and mutation
- * in one server turn. Archives never rewrite, move, or remove transcripts. */
-export function writeSessionArchive(configDir: string, sessionId: string, archived: boolean): void {
-  const filePath = statePath(configDir)
-  const { state } = readSessionArchives(configDir)
-  const next: ArchiveState = {
-    ...state,
-    sessions: { ...state.sessions, [sessionId]: { ...state.sessions[sessionId], archived } },
-  }
+function writeArchiveState(filePath: string, next: ArchiveState): void {
   mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 })
   const temporary = `${filePath}.${randomUUID()}.tmp`
   try {
@@ -87,4 +79,31 @@ export function writeSessionArchive(configDir: string, sessionId: string, archiv
     }
   }
   cache.delete(filePath)
+}
+
+/** Synchronous read-modify-rename keeps the final activity check and mutation
+ * in one server turn. Archives never rewrite, move, or remove transcripts. */
+export function writeSessionArchive(configDir: string, sessionId: string, archived: boolean): void {
+  const filePath = statePath(configDir)
+  const { state } = readSessionArchives(configDir)
+  const next: ArchiveState = {
+    ...state,
+    sessions: { ...state.sessions, [sessionId]: { ...state.sessions[sessionId], archived } },
+  }
+  writeArchiveState(filePath, next)
+}
+
+/** Drop archive records for sessions whose transcripts were deleted. */
+export async function pruneSessionArchives(configDir: string, sessionIds: readonly string[]): Promise<void> {
+  const targets = new Set(sessionIds.filter((id): id is string => typeof id === 'string' && id.length > 0))
+  if (targets.size === 0) return
+  await withSessionArchiveLock(configDir, async () => {
+    const filePath = statePath(configDir)
+    const { state } = readSessionArchives(configDir)
+    const sessions = Object.fromEntries(
+      Object.entries(state.sessions).filter(([sessionId]) => !targets.has(sessionId)),
+    )
+    if (Object.keys(sessions).length === Object.keys(state.sessions).length) return
+    writeArchiveState(filePath, { ...state, sessions })
+  })
 }

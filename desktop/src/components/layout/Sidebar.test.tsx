@@ -131,6 +131,10 @@ vi.mock('../../i18n', () => ({
       'sidebar.restoreProjectToSidebar': 'Restore to Sidebar',
       'sidebar.restoreHiddenProjects': 'Restore hidden projects ({count})',
       'sidebar.projectHidden': '{project} was hidden from the sidebar. Existing sessions were not deleted.',
+      'sidebar.removeProject': 'Remove project',
+      'sidebar.confirmRemoveProject': 'Remove {project} and all {count} of its sessions? This cannot be undone. Project files and folders will not be deleted.',
+      'sidebar.removeProjectSucceeded': 'Removed {project} ({count} sessions). Project files and folders were not deleted.',
+      'sidebar.removeProjectFailed': 'Could not remove the project ({count} sessions failed).',
       'sidebar.newSessionInProject': 'New session in {project}',
       'sidebar.showMoreSessions': 'Expand display',
       'sidebar.showFewerSessions': 'Collapse display',
@@ -464,6 +468,7 @@ describe('Sidebar', () => {
   const createSession = vi.fn()
   const deleteSession = vi.fn()
   const deleteSessions = vi.fn()
+  const removeProject = vi.fn()
   const setSessionArchived = vi.fn()
   const setSessionsArchived = vi.fn()
   const addToast = vi.fn()
@@ -475,6 +480,7 @@ describe('Sidebar', () => {
     createSession.mockReset()
     deleteSession.mockReset()
     deleteSessions.mockReset()
+    removeProject.mockReset()
     setSessionArchived.mockReset()
     setSessionsArchived.mockReset()
     setSessionsArchived.mockResolvedValue({ successes: [], failures: [] })
@@ -565,6 +571,7 @@ describe('Sidebar', () => {
       createSession,
       deleteSession,
       deleteSessions,
+      removeProject,
       setSessionArchived,
       setSessionsArchived,
     })
@@ -2775,6 +2782,104 @@ describe('Sidebar', () => {
       type: 'info',
       message: 'beta was hidden from the sidebar. Existing sessions were not deleted.',
     })
+  })
+
+  it('confirms and removes a project with all of its sessions while keeping local preferences in sync', async () => {
+    const now = new Date().toISOString()
+    window.localStorage.setItem(PROJECT_ORDER_STORAGE_KEY, JSON.stringify(['/workspace/alpha', '/workspace/beta']))
+    window.localStorage.setItem(PROJECT_PINNED_STORAGE_KEY, JSON.stringify(['/workspace/alpha', '/workspace/beta']))
+    window.localStorage.setItem(PROJECT_HIDDEN_STORAGE_KEY, JSON.stringify(['/workspace/alpha']))
+    window.localStorage.setItem(PROJECT_COLLAPSED_STORAGE_KEY, JSON.stringify(['/workspace/alpha', '/workspace/beta']))
+    useSessionStore.setState({
+      sessions: [
+        makeSession('alpha-1', 'Alpha Session', '/workspace/alpha', now),
+        makeSession('beta-1', 'Beta Session', '/workspace/beta', now),
+      ],
+      projectSessionTotals: { '/workspace/alpha': 2 },
+      projectArchivedTotals: { '/workspace/alpha': 1 },
+      pinnedSessionIds: ['alpha-1', 'beta-1'],
+    })
+    useTabStore.setState({
+      tabs: [
+        { sessionId: 'alpha-1', title: 'Alpha Session', type: 'session', status: 'idle' },
+        { sessionId: 'beta-1', title: 'Beta Session', type: 'session', status: 'idle' },
+      ],
+      activeTabId: 'alpha-1',
+    })
+    window.localStorage.setItem(PROJECT_HIDDEN_STORAGE_KEY, JSON.stringify(['/workspace/beta']))
+    removeProject.mockResolvedValueOnce({
+      ok: true,
+      projectRoot: '/workspace/alpha',
+      successes: ['alpha-1', 'alpha-archived'],
+      failures: [],
+    })
+
+    render(<Sidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project actions for alpha' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove project' }))
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'Remove alpha and all 3 of its sessions? This cannot be undone. Project files and folders will not be deleted.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(removeProject).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project actions for alpha' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove project' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove project' }))
+    })
+
+    await waitFor(() => expect(removeProject).toHaveBeenCalledWith('/workspace/alpha'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(disconnectSession).toHaveBeenCalledWith('alpha-1')
+    expect(disconnectSession).toHaveBeenCalledWith('alpha-archived')
+    expect(disconnectSession).not.toHaveBeenCalledWith('beta-1')
+    expect(useTabStore.getState().tabs.map((tab) => tab.type === 'session' ? tab.sessionId : null)).toEqual(['beta-1'])
+    expect(JSON.parse(window.localStorage.getItem(PROJECT_ORDER_STORAGE_KEY) ?? '[]')).toEqual(['/workspace/beta'])
+    expect(JSON.parse(window.localStorage.getItem(PROJECT_PINNED_STORAGE_KEY) ?? '[]')).toEqual(['/workspace/beta'])
+    expect(JSON.parse(window.localStorage.getItem(PROJECT_HIDDEN_STORAGE_KEY) ?? '[]')).toEqual(['/workspace/beta'])
+    expect(JSON.parse(window.localStorage.getItem(PROJECT_COLLAPSED_STORAGE_KEY) ?? '[]')).toEqual(['/workspace/beta'])
+    await waitFor(() => expect(desktopUiPreferencesApiMock.updateProjectDisplayName).toHaveBeenCalledWith('/workspace/alpha', null))
+    expect(addToast).toHaveBeenCalledWith({
+      type: 'success',
+      message: 'Removed alpha (2 sessions). Project files and folders were not deleted.',
+    })
+  })
+
+  it('reports a failed project removal without dropping project preferences locally', async () => {
+    const now = new Date().toISOString()
+    window.localStorage.setItem(PROJECT_ORDER_STORAGE_KEY, JSON.stringify(['/workspace/alpha', '/workspace/beta']))
+    useSessionStore.setState({
+      sessions: [
+        makeSession('alpha-1', 'Alpha Session', '/workspace/alpha', now),
+        makeSession('beta-1', 'Beta Session', '/workspace/beta', now),
+      ],
+    })
+    removeProject.mockResolvedValueOnce({
+      ok: false,
+      projectRoot: '/workspace/alpha',
+      successes: ['alpha-1'],
+      failures: [{ sessionId: 'alpha-2', message: 'locked' }],
+    })
+
+    render(<Sidebar />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project actions for alpha' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove project' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove project' }))
+    })
+
+    await waitFor(() => expect(addToast).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'Could not remove the project (1 sessions failed).',
+    }))
+    expect(disconnectSession).toHaveBeenCalledWith('alpha-1')
+    expect(JSON.parse(window.localStorage.getItem(PROJECT_ORDER_STORAGE_KEY) ?? '[]')).toEqual(['/workspace/alpha', '/workspace/beta'])
+    expect(desktopUiPreferencesApiMock.updateProjectDisplayName).not.toHaveBeenCalled()
   })
 
   it('keeps hidden projects out of the sidebar without the removed project filter', () => {
