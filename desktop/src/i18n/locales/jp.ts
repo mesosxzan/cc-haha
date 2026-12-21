@@ -991,6 +991,8 @@ export const jp: Record<TranslationKey, string> = {
   'sidebar.showFewerSessions': '表示を折りたたむ',
   'sidebar.expandProject': '{project} を展開',
   'sidebar.collapseProject': '{project} を折りたたむ',
+  'sidebar.expandAllProjects': 'すべてのプロジェクトを展開',
+  'sidebar.collapseAllProjects': 'すべてのプロジェクトを折りたたむ',
   'sidebar.worktree': 'worktree',
   'sidebar.gitPr.draft': 'ドラフト',
   'sidebar.gitPr.ciRunning': 'CI {passed}/{total}',
@@ -3515,7 +3517,7 @@ export const jp: Record<TranslationKey, string> = {
   'empty.suggestion.reviewChanges': '未コミットの変更をレビューして',
   'empty.suggestion.newFeature': '新しい機能を作って',
   'empty.recentTitle': '最近のセッション',
-  'empty.placeholder': '何でも質問してください...',
+  'empty.placeholder': '今日は何をお手伝いしましょう？@ でコンテキスト追加、/ でスキルとコマンド',
   'empty.addFiles': 'ファイルまたは写真を追加',
   'empty.slashCommands': 'スラッシュコマンド',
   'empty.failedToCreate': 'セッションの作成に失敗しました',
@@ -3565,8 +3567,8 @@ export const jp: Record<TranslationKey, string> = {
   'repoLaunch.newBranchErrorNoCommits': 'このリポジトリにはまだコミットがないため、分岐元がありません。',
 
   // ─── Chat Input ──────────────────────────────────────
-  'chat.placeholder': '編集、デバッグ、説明を Claude に依頼...',
-  'chat.placeholderAntigravity': '編集、デバッグ、説明を Antigravity に依頼...',
+  'chat.placeholder': '今日は何をお手伝いしましょう？@ でコンテキスト追加、/ でスキルとコマンド',
+  'chat.placeholderAntigravity': '今日は何をお手伝いしましょう？@ でコンテキスト追加、/ でスキルとコマンド',
   'chat.placeholderMissing': 'このセッションは見つからないワークスペースを指しています。新しいセッションを作成するか、別のプロジェクトを選択してください。',
   'chat.placeholderWorktreeRemoved': 'このセッションの一時ワークスペースはクリーンアップされました。元のプロジェクトで新しいセッションを開始してください。',
   'chat.placeholderQuestionPending': '先に上の質問に回答してください。Claude が回答を待っています。',

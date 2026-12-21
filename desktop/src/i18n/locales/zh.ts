@@ -990,6 +990,8 @@ export const zh: Record<TranslationKey, string> = {
   'sidebar.showFewerSessions': '折叠显示',
   'sidebar.expandProject': '展开 {project}',
   'sidebar.collapseProject': '折叠 {project}',
+  'sidebar.expandAllProjects': '展开所有项目',
+  'sidebar.collapseAllProjects': '折叠所有项目',
   'sidebar.worktree': 'worktree',
   'sidebar.gitPr.draft': '草稿',
   'sidebar.gitPr.ciRunning': 'CI {passed}/{total}',
@@ -3512,7 +3514,7 @@ export const zh: Record<TranslationKey, string> = {
   'empty.suggestion.reviewChanges': '审查未提交的改动',
   'empty.suggestion.newFeature': '写一个新功能',
   'empty.recentTitle': '最近会话',
-  'empty.placeholder': '随便问点什么...',
+  'empty.placeholder': '今天帮你做些什么？@ 添加上下文，/调用技能与指令',
   'empty.addFiles': '添加文件或图片',
   'empty.slashCommands': '斜杠命令',
   'empty.failedToCreate': '创建会话失败',
@@ -3562,8 +3564,8 @@ export const zh: Record<TranslationKey, string> = {
   'repoLaunch.newBranchErrorNoCommits': '仓库还没有任何提交，无法基于它创建分支。',
 
   // ─── Chat Input ──────────────────────────────────────
-  'chat.placeholder': '让 Claude 编辑、调试或解释代码...',
-  'chat.placeholderAntigravity': '让 Antigravity 编辑、调试或解释代码...',
+  'chat.placeholder': '今天帮你做些什么？@ 添加上下文，/调用技能与指令',
+  'chat.placeholderAntigravity': '今天帮你做些什么？@ 添加上下文，/调用技能与指令',
   'chat.placeholderMissing': '此会话指向的工作目录缺失。请新建会话或选择其他项目。',
   'chat.placeholderWorktreeRemoved': '此会话的临时工作区已清理。请在原项目中新建会话继续。',
   'chat.placeholderQuestionPending': '请先回答上面的问题，Claude 正在等你的答复。',

@@ -198,7 +198,7 @@ describe('Content-only pages render without errors', () => {
     expect(container.querySelector('[data-composer-editor]')).toBeInTheDocument()
     // The 「素」 new-session hero asks what to work on (with or without a project).
     expect(container.innerHTML).toMatch(/What should we work on/)
-    expect(container.innerHTML).toContain('Ask anything')
+    expect(container.innerHTML).toContain('What can I help you with today')
   })
 
   it('EmptySession draws no context usage before a session is created', async () => {
@@ -293,7 +293,7 @@ describe('Content-only pages render without errors', () => {
     // ChatInput renders the ProseMirror composer
     const composer = container.querySelector('[data-composer-editor]')
     expect(composer).toBeInTheDocument()
-    expect(composer).toHaveAttribute('data-placeholder', 'Ask anything...')
+    expect(composer).toHaveAttribute('data-placeholder', 'What can I help you with today? @ to add context, / for skills and commands')
     expect(container.innerHTML).not.toContain('Preview')
     // Cleanup
     resetPageStores()
@@ -349,7 +349,7 @@ describe('Content-only pages render without errors', () => {
     render(<ActiveSession />)
 
     const composer = screen.getByRole('textbox')
-    expect(composer).toHaveAttribute('data-placeholder', 'Ask Claude to edit, debug or explain...')
+    expect(composer).toHaveAttribute('data-placeholder', 'What can I help you with today? @ to add context, / for skills and commands')
 
     resetPageStores()
   })

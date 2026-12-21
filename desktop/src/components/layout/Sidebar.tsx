@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, Bell, CalendarClock, Check, ChevronRight, Clock, Copy, Download, Ellipsis, Folder, FolderOpen, FolderPlus, ListChecks, Pencil, Pin, PinOff, Plus, Puzzle, RefreshCw, RotateCcw, Search, Settings, Smartphone, SquarePen, Trash2, X } from 'lucide-react'
+import { Archive, Bell, CalendarClock, Check, ChevronDown, ChevronRight, Clock, Copy, Download, Ellipsis, Folder, FolderOpen, FolderPlus, ListChecks, Pencil, Pin, PinOff, Plus, Puzzle, RefreshCw, RotateCcw, Search, Settings, Smartphone, SquarePen, Trash2, X } from 'lucide-react'
 import { releaseWorkspaceSession } from '../../lib/workspace/releaseSession'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useUIStore, type SidebarPosition } from '../../stores/uiStore'
@@ -1587,6 +1587,21 @@ export function Sidebar({
     })
   }, [])
 
+  const allProjectsCollapsed = visibleProjectGroups.length > 0 &&
+    visibleProjectGroups.every((project) => collapsedProjectKeys.has(project.key))
+
+  const toggleAllProjectsCollapsed = useCallback(() => {
+    if (visibleProjectGroups.length === 0) return
+    setCollapsedProjectKeys((current) => {
+      const allCollapsed = visibleProjectGroups.every((project) => current.has(project.key))
+      const next = allCollapsed
+        ? new Set<string>()
+        : new Set([...current, ...visibleProjectGroups.map((project) => project.key)])
+      writeStoredProjectCollapsed(next)
+      return next
+    })
+  }, [visibleProjectGroups])
+
   const handleLocateProject = useCallback((projectKey: string) => {
     if (!useUIStore.getState().sidebarOpen) setSidebarOpen(true)
     setArchiveView(null)
@@ -2100,6 +2115,12 @@ export function Sidebar({
                   onOpenMenu={(event) => openProjectHeaderMenu(event, 'main')}
                   onOpenCreate={(event) => openProjectHeaderMenu(event, 'create')}
                   actionsRef={projectHeaderActionsRef}
+                  {...(!isTaskView && visibleProjectGroups.length > 0 ? {
+                    allCollapsed: allProjectsCollapsed,
+                    collapseAllLabel: t('sidebar.collapseAllProjects'),
+                    expandAllLabel: t('sidebar.expandAllProjects'),
+                    onToggleAll: toggleAllProjectsCollapsed,
+                  } : {})}
                 />
               )}
               {archiveView ? null : showInitialLoading ? (
@@ -2968,6 +2989,10 @@ function ProjectHeaderActions({
   onOpenMenu,
   onOpenCreate,
   actionsRef,
+  allCollapsed,
+  collapseAllLabel,
+  expandAllLabel,
+  onToggleAll,
 }: {
   title: string
   menuLabel: string
@@ -2982,16 +3007,40 @@ function ProjectHeaderActions({
   onOpenCreate: (event: React.MouseEvent) => void
   /** Handed to `useDismissable` as the trigger, so opening does not self-close. */
   actionsRef: React.RefObject<HTMLDivElement>
+  allCollapsed?: boolean
+  collapseAllLabel?: string
+  expandAllLabel?: string
+  onToggleAll?: () => void
 }) {
   const size = 'xs'
+  const toggleAllLabel = allCollapsed ? expandAllLabel : collapseAllLabel
   return (
     <div
       data-testid="sidebar-projects-header"
       className="group/sidebar-projects flex h-7 items-center justify-between pl-2 pr-0.5"
     >
-      <div className="text-[12px] font-semibold text-[var(--color-text-tertiary)]">
-        {title}
-      </div>
+      {onToggleAll && toggleAllLabel ? (
+        <button
+          type="button"
+          onClick={onToggleAll}
+          aria-expanded={!allCollapsed}
+          aria-label={toggleAllLabel}
+          title={toggleAllLabel}
+          data-state={allCollapsed ? 'closed' : 'open'}
+          className="-ml-1 flex min-w-0 items-center gap-0.5 rounded-[var(--radius-sm)] px-1 py-0.5 text-[12px] font-semibold text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-sidebar-item-hover)] hover:text-[var(--color-text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)]"
+        >
+          <span className="truncate">{title}</span>
+          {allCollapsed ? (
+            <ChevronRight size={13} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={13} strokeWidth={ICON_STROKE} aria-hidden="true" />
+          )}
+        </button>
+      ) : (
+        <div className="text-[12px] font-semibold text-[var(--color-text-tertiary)]">
+          {title}
+        </div>
+      )}
       {/* Hover-revealed anywhere over the list, not only this row — and held
           open while batch mode is on, so the pressed toggle that ends it
           stays in sight. */}

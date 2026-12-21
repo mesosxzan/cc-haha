@@ -140,6 +140,8 @@ vi.mock('../../i18n', () => ({
       'sidebar.showFewerSessions': 'Collapse display',
       'sidebar.expandProject': 'Expand {project}',
       'sidebar.collapseProject': 'Collapse {project}',
+      'sidebar.expandAllProjects': 'Expand all projects',
+      'sidebar.collapseAllProjects': 'Collapse all projects',
       'sidebar.worktree': 'worktree',
       'sidebar.sessionRunning': 'Session running',
       'sidebar.sessionNeedsAttention': 'Waiting for your approval',
@@ -1783,6 +1785,38 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: 'Expand alpha' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Expand alpha' })).toHaveAttribute('data-state', 'closed')
     expect(screen.getByTestId('sidebar-project-icon-workspace-alpha')).toHaveAttribute('data-icon-state', 'closed')
+  })
+
+  it('toggles every project group from the projects header arrow', () => {
+    const now = new Date().toISOString()
+    useSessionStore.setState({
+      sessions: [
+        makeSession('alpha-1', 'Alpha Session', '/workspace/alpha', now),
+        makeSession('beta-1', 'Beta Session', '/workspace/beta', now),
+      ],
+    })
+
+    render(<Sidebar />)
+
+    const collapseAll = screen.getByRole('button', { name: 'Collapse all projects' })
+    expect(collapseAll).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(collapseAll)
+
+    expect(screen.queryByRole('button', { name: /Alpha Session/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Beta Session/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expand alpha' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expand beta' })).toBeInTheDocument()
+    expect(new Set(JSON.parse(window.localStorage.getItem(PROJECT_COLLAPSED_STORAGE_KEY) ?? '[]')))
+      .toEqual(new Set(['/workspace/alpha', '/workspace/beta']))
+
+    const expandAll = screen.getByRole('button', { name: 'Expand all projects' })
+    expect(expandAll).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(expandAll)
+
+    expect(screen.getByRole('button', { name: /Alpha Session/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Beta Session/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Collapse all projects' })).toBeInTheDocument()
+    expect(JSON.parse(window.localStorage.getItem(PROJECT_COLLAPSED_STORAGE_KEY) ?? '[]')).toEqual([])
   })
 
   it('restores a collapsed project group after a remount', () => {

@@ -993,6 +993,8 @@ export const kr: Record<TranslationKey, string> = {
   'sidebar.showFewerSessions': '접어서 표시',
   'sidebar.expandProject': '{project} 펼치기',
   'sidebar.collapseProject': '{project} 접기',
+  'sidebar.expandAllProjects': '모든 프로젝트 펼치기',
+  'sidebar.collapseAllProjects': '모든 프로젝트 접기',
   'sidebar.worktree': 'worktree',
   'sidebar.gitPr.draft': '초안',
   'sidebar.gitPr.ciRunning': 'CI {passed}/{total}',
@@ -3517,7 +3519,7 @@ export const kr: Record<TranslationKey, string> = {
   'empty.suggestion.reviewChanges': '커밋하지 않은 변경 사항을 검토해 줘',
   'empty.suggestion.newFeature': '새 기능을 만들어 줘',
   'empty.recentTitle': '최근 세션',
-  'empty.placeholder': '무엇이든 물어보세요...',
+  'empty.placeholder': '오늘은 무엇을 도와드릴까요? @로 컨텍스트 추가, /로 스킬과 명령어',
   'empty.addFiles': '파일 또는 사진 추가',
   'empty.slashCommands': '슬래시 명령',
   'empty.failedToCreate': '세션을 만들지 못했습니다',
@@ -3567,8 +3569,8 @@ export const kr: Record<TranslationKey, string> = {
   'repoLaunch.newBranchErrorNoCommits': '이 저장소에는 아직 커밋이 없어 기준으로 삼을 것이 없습니다.',
 
   // ─── Chat Input ──────────────────────────────────────
-  'chat.placeholder': '편집, 디버그 또는 설명을 Claude에 요청...',
-  'chat.placeholderAntigravity': '편집, 디버그 또는 설명을 Antigravity에 요청...',
+  'chat.placeholder': '오늘은 무엇을 도와드릴까요? @로 컨텍스트 추가, /로 스킬과 명령어',
+  'chat.placeholderAntigravity': '오늘은 무엇을 도와드릴까요? @로 컨텍스트 추가, /로 스킬과 명령어',
   'chat.placeholderMissing': '이 세션은 없는 작업 공간을 가리킵니다. 새 세션을 만들거나 다른 프로젝트를 선택하세요.',
   'chat.placeholderWorktreeRemoved': '이 세션의 임시 작업 공간이 정리되었습니다. 원래 프로젝트에서 새 세션을 시작해 계속하세요.',
   'chat.placeholderQuestionPending': '위 질문에 먼저 답해 주세요. Claude가 기다리고 있습니다.',

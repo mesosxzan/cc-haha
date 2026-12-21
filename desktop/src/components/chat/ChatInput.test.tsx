@@ -1482,7 +1482,7 @@ describe('ChatInput file mentions', () => {
       expect(getComposerElement()).toHaveAttribute('contenteditable', 'true')
       expect(getComposerElement()).toHaveAttribute(
         'data-placeholder',
-        'Ask Claude to edit, debug or explain...',
+        'What can I help you with today? @ to add context, / for skills and commands',
       )
     })
   })

@@ -990,6 +990,8 @@ export const en = {
   'sidebar.showFewerSessions': 'Collapse display',
   'sidebar.expandProject': 'Expand {project}',
   'sidebar.collapseProject': 'Collapse {project}',
+  'sidebar.expandAllProjects': 'Expand all projects',
+  'sidebar.collapseAllProjects': 'Collapse all projects',
   'sidebar.worktree': 'worktree',
   'sidebar.gitPr.draft': 'Draft',
   'sidebar.gitPr.ciRunning': 'CI {passed}/{total}',
@@ -3514,7 +3516,7 @@ Row 9, all 8 cells: continuing from straight down, turning left through lower-le
   'empty.suggestion.reviewChanges': 'Review my uncommitted changes',
   'empty.suggestion.newFeature': 'Build a new feature',
   'empty.recentTitle': 'Recent sessions',
-  'empty.placeholder': 'Ask anything...',
+  'empty.placeholder': 'What can I help you with today? @ to add context, / for skills and commands',
   'empty.addFiles': 'Add files or photos',
   'empty.slashCommands': 'Slash commands',
   'empty.failedToCreate': 'Failed to create session',
@@ -3564,8 +3566,8 @@ Row 9, all 8 cells: continuing from straight down, turning left through lower-le
   'repoLaunch.newBranchErrorNoCommits': 'This repository has no commits yet, so there is nothing to branch from.',
 
   // ─── Chat Input ──────────────────────────────────────
-  'chat.placeholder': 'Ask Claude to edit, debug or explain...',
-  'chat.placeholderAntigravity': 'Ask Antigravity to edit, debug or explain...',
+  'chat.placeholder': 'What can I help you with today? @ to add context, / for skills and commands',
+  'chat.placeholderAntigravity': 'What can I help you with today? @ to add context, / for skills and commands',
   'chat.placeholderMissing': 'This session points to a missing workspace. Create a new session or pick another project.',
   'chat.placeholderWorktreeRemoved': 'This temporary workspace was cleaned up. Start a new session in the original project to continue.',
   'chat.placeholderQuestionPending': 'Answer the question above first — Claude is waiting on it.',
