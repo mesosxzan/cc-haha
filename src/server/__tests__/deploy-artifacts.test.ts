@@ -29,9 +29,16 @@ describe('deploy/server artifacts regression guards', () => {
       '/app/stubs',
       '/app/adapters',
       '/app/desktop/dist',
+      '/app/vendor/ripgrep/licenses',
+      '/app/vendor/ripgrep/x64-linux',
+      '/app/vendor/ripgrep/arm64-linux',
     ]) {
       expect(runtimeSection).toContain(required)
     }
+
+    // ripgrep is committed under vendor/ripgrep, so the runtime image must not
+    // rely on an apt-installed copy.
+    expect(runtimeSection).not.toMatch(/^\s+ripgrep\s+\\$/m)
 
     // Do not require external BuildKit frontend image pull for simple chmod
     expect(dockerfile).not.toContain('# syntax=docker/dockerfile:1')
@@ -98,5 +105,10 @@ describe('deploy/server artifacts regression guards', () => {
 
     // Loopback health check bypasses shell http_proxy
     expect(script).toContain('curl --noproxy \'*\' -fsS "http://127.0.0.1:${PORT}/health"')
+
+    // ripgrep ships in vendor/ripgrep rather than being installed as a system package
+    expect(script).toContain('required_bins=(git curl python3 unzip ssh)')
+    expect(script).not.toContain('apt_pkgs+=(ripgrep)')
+    expect(script).not.toContain('install -y ripgrep')
   })
 })

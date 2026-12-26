@@ -230,7 +230,8 @@ warn_proxy_env_if_set() {
 ensure_linux_deps() {
   if command -v apt-get >/dev/null 2>&1; then
     local missing=()
-    local required_bins=(git rg curl python3 unzip ssh)
+    # ripgrep is committed under vendor/ripgrep, so no system package is needed.
+    local required_bins=(git curl python3 unzip ssh)
     if [ "$SKIP_H5_BUILD" != "1" ]; then
       required_bins+=(node make g++)
     fi
@@ -243,7 +244,6 @@ ensure_linux_deps() {
     fi
     for bin in "${missing[@]}"; do
       case "$bin" in
-        rg) apt_pkgs+=(ripgrep) ;;
         ssh) apt_pkgs+=(openssh-client) ;;
         node) apt_pkgs+=(nodejs npm) ;;
         make|g++) apt_pkgs+=(build-essential) ;;
@@ -282,9 +282,6 @@ ensure_linux_deps() {
     if [ "${#pkgs[@]}" -gt 0 ]; then
       log "Installing Linux packages via ${pm}: ${pkgs[*]}"
       run_priv "$pm" install -y ca-certificates "${pkgs[@]}"
-    fi
-    if ! command -v rg >/dev/null 2>&1; then
-      run_priv "$pm" install -y ripgrep 2>/dev/null || warn "Optional package 'ripgrep' not available in default ${pm} repos; continuing."
     fi
   else
     warn "No supported package manager (apt-get/dnf/yum) detected. Ensure git, curl, unzip, and python3 are installed."

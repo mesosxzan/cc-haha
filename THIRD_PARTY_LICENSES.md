@@ -21,10 +21,11 @@ Original upstream agent-desktop code remains available under Apache-2.0. The roo
 ## ripgrep
 
 - Project: ripgrep (https://github.com/BurntSushi/ripgrep)
-- Included as: platform-specific desktop search executable
+- Included as: platform-specific search executable for the desktop app, source CLI, server, and container image, committed under `vendor/ripgrep/` (official upstream release binaries)
 - Version: 15.1.0
 - License: dual-licensed under MIT or the Unlicense
-- License texts: bundled beside the executable under `ripgrep-licenses/`
+- Provenance: [vendor/ripgrep/manifest.json](vendor/ripgrep/manifest.json), including upstream archive and executable SHA-256 hashes
+- License texts: [vendor/ripgrep/licenses/](vendor/ripgrep/licenses/), staged beside the desktop executable under `ripgrep-licenses/`
 
 ## pdf.js
 

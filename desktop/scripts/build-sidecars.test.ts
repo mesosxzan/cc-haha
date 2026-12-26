@@ -372,6 +372,13 @@ describe('build-sidecars Windows x64 target mapping', () => {
     )
   })
 
+  it('stages the committed vendored ripgrep before falling back to host rg', () => {
+    const source = readBuildScript()
+    const vendoredStage = source.indexOf('stageVendoredRipgrep({ targetTriple, binariesDir })')
+    expect(vendoredStage).toBeGreaterThan(0)
+    expect(vendoredStage).toBeLessThan(source.indexOf("Bun.which('rg')"))
+  })
+
   it('starts the development CLI with the transcript classifier and PowerShell auto mode features', () => {
     const launcher = readCliLauncher()
     expect(launcher).toContain('--feature=TRANSCRIPT_CLASSIFIER')

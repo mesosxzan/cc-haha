@@ -15,12 +15,8 @@ import { logError } from './log.js'
 import { getPlatform } from './platform.js'
 import { countCharInString } from './stringUtils.js'
 
-const __filename = fileURLToPath(import.meta.url)
-// we use node:path.join instead of node:url.resolve because the former doesn't encode spaces
-const __dirname = path.join(
-  __filename,
-  process.env.NODE_ENV === 'test' ? '../../../' : '../',
-)
+const moduleDirectory = path.dirname(fileURLToPath(import.meta.url))
+const repoRootDirectory = path.resolve(moduleDirectory, '..', '..')
 
 const BUN_VIRTUAL_PATH_MARKERS = ['$bunfs', '~BUN']
 
@@ -105,14 +101,11 @@ function systemRipgrepCandidates(): string[] {
   return candidates
 }
 
-function builtinRipgrepConfig(): RipgrepConfig {
-  const rgRoot = path.resolve(__dirname, 'vendor', 'ripgrep')
-  const command =
-    process.platform === 'win32'
-      ? path.resolve(rgRoot, `${process.arch}-win32`, 'rg.exe')
-      : path.resolve(rgRoot, `${process.arch}-${process.platform}`, 'rg')
+function builtinRipgrepConfig(): RipgrepConfig | null {
+  const command = getVendoredRipgrepPath()
+  if (!command) return null
 
-  return { mode: 'builtin', command, args: [] }
+  return { mode: 'builtin', command, args: ['--no-config'] }
 }
 
 function runtimeTargetTriple(
@@ -142,6 +135,26 @@ export function getBundledRipgrepPath({
   const pathApi = platform === 'win32' ? path.win32 : path.posix
   return pathApi.join(
     pathApi.dirname(execPath),
+    platform === 'win32' ? 'rg.exe' : 'rg',
+  )
+}
+
+export function getVendoredRipgrepPath({
+  platform = process.platform,
+  arch = process.arch,
+  repoRoot = repoRootDirectory,
+}: {
+  platform?: NodeJS.Platform
+  arch?: NodeJS.Architecture
+  repoRoot?: string
+} = {}): string | null {
+  if (!runtimeTargetTriple(platform, arch)) return null
+  const pathApi = platform === 'win32' ? path.win32 : path.posix
+  return pathApi.join(
+    repoRoot,
+    'vendor',
+    'ripgrep',
+    `${arch}-${platform}`,
     platform === 'win32' ? 'rg.exe' : 'rg',
   )
 }
@@ -193,7 +206,7 @@ const getRipgrepConfig = memoize((): RipgrepConfig => {
   }
 
   const builtinConfig = builtinRipgrepConfig()
-  if (isUsableBuiltinRipgrepPath(builtinConfig.command)) {
+  if (builtinConfig && isUsableBuiltinRipgrepPath(builtinConfig.command)) {
     return builtinConfig
   }
 
@@ -802,6 +815,16 @@ async function codesignRipgrepIfNecessary() {
     return
   }
   const builtinPath = config.command
+
+  // The committed vendor binary is linker-signed upstream and tracked in git.
+  // Re-signing it in place would dirty the working tree.
+  const vendoredPath = getVendoredRipgrepPath()
+  if (vendoredPath && path.resolve(builtinPath) === path.resolve(vendoredPath)) {
+    logForDebugging(
+      `Skipping codesign for committed vendored ripgrep: ${builtinPath}`,
+    )
+    return
+  }
 
   // First, check to see if ripgrep is already signed
   const lines = (

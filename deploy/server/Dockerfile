@@ -131,7 +131,6 @@ RUN set -eu; \
       gosu \
       openssh-client \
       python3 \
-      ripgrep \
       xz-utils && \
     ARCH="$(dpkg --print-architecture)"; \
     case "$ARCH" in \
@@ -170,10 +169,14 @@ COPY --from=deps --chown=cchaha:cchaha /app/bin ./bin
 COPY --from=deps --chown=cchaha:cchaha /app/src ./src
 COPY --from=deps --chown=cchaha:cchaha /app/stubs ./stubs
 COPY --from=deps --chown=cchaha:cchaha /app/adapters ./adapters
+COPY --from=deps --chown=cchaha:cchaha /app/vendor/ripgrep/licenses ./vendor/ripgrep/licenses
+COPY --from=deps --chown=cchaha:cchaha /app/vendor/ripgrep/x64-linux ./vendor/ripgrep/x64-linux
+COPY --from=deps --chown=cchaha:cchaha /app/vendor/ripgrep/arm64-linux ./vendor/ripgrep/arm64-linux
 COPY --from=deps --chown=cchaha:cchaha /app/desktop/package.json ./desktop/package.json
 COPY --from=deps --chown=cchaha:cchaha /app/desktop/dist ./desktop/dist
 COPY deploy/server/entrypoint.sh /usr/local/bin/cc-haha-entrypoint.sh
 RUN chmod 0755 /usr/local/bin/cc-haha-entrypoint.sh \
+  && chmod 0755 /app/vendor/ripgrep/x64-linux/rg /app/vendor/ripgrep/arm64-linux/rg \
   && printf '%s\n' \
     '#!/usr/bin/env bash' \
     'set -euo pipefail' \

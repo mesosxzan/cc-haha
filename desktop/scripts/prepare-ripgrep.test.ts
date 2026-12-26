@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
@@ -8,10 +9,12 @@ import {
   getBundledRipgrepName,
   getRipgrepAsset,
   getRipgrepDownloadUrl,
+  getVendoredRipgrepPath,
   prepareRipgrep,
   RIPGREP_LICENSE_FILES,
   RIPGREP_VERSION,
   stageRipgrepLicenses,
+  stageVendoredRipgrep,
 } from './prepare-ripgrep'
 
 const tempDirs: string[] = []
@@ -84,6 +87,98 @@ describe('prepare-ripgrep target mapping', () => {
       targetTriple: 'aarch64-apple-darwin',
       archivePath,
     })).rejects.toThrow('SHA256 mismatch')
+  })
+})
+
+describe('vendored ripgrep', () => {
+  const manifestPath = path.resolve(import.meta.dirname, '../../vendor/ripgrep/manifest.json')
+
+  test('commits official binaries whose hashes match the pinned assets and manifest', async () => {
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+      version: string
+      targets: Record<string, {
+        targetTriple: string
+        assetTriple: string
+        executable: string
+        archiveName: string
+        archiveSha256: string
+        executableSha256: string
+      }>
+    }
+    expect(manifest.version).toBe(RIPGREP_VERSION)
+
+    for (const target of supportedTargets) {
+      const asset = getRipgrepAsset(target)
+      expect(asset.executableSha256).toMatch(/^[a-f0-9]{64}$/)
+
+      const vendoredPath = getVendoredRipgrepPath(target)
+      const hash = createHash('sha256')
+        .update(await readFile(vendoredPath))
+        .digest('hex')
+      expect(hash, vendoredPath).toBe(asset.executableSha256)
+
+      const runtimeDirectory = path.basename(path.dirname(vendoredPath))
+      expect(manifest.targets[runtimeDirectory]).toEqual({
+        targetTriple: target,
+        assetTriple: asset.assetTriple,
+        executable: asset.executableName,
+        archiveName: asset.archiveName,
+        archiveSha256: asset.sha256,
+        executableSha256: asset.executableSha256,
+      })
+    }
+  })
+
+  test('stages the vendored executable and manifest beside the sidecar', async () => {
+    const fixtureDir = await mkdtemp(path.join(tmpdir(), 'cc-haha-ripgrep-vendor-'))
+    tempDirs.push(fixtureDir)
+
+    const destination = await stageVendoredRipgrep({
+      targetTriple: 'aarch64-apple-darwin',
+      binariesDir: fixtureDir,
+    })
+
+    expect(destination).toBe(path.join(fixtureDir, 'rg'))
+    const sourceBytes = await readFile(getVendoredRipgrepPath('aarch64-apple-darwin'))
+    expect((await readFile(destination)).equals(sourceBytes)).toBe(true)
+    const manifest = JSON.parse(
+      await readFile(path.join(fixtureDir, 'ripgrep-manifest.json'), 'utf8'),
+    )
+    expect(manifest).toMatchObject({
+      version: RIPGREP_VERSION,
+      targetTriple: 'aarch64-apple-darwin',
+      source: 'vendored',
+      executableSha256: getRipgrepAsset('aarch64-apple-darwin').executableSha256,
+    })
+    if (process.platform !== 'win32') {
+      expect((await stat(destination)).mode & 0o111).not.toBe(0)
+    }
+  })
+
+  test('prepares from the committed vendor directory without network access', async () => {
+    const fixtureDir = await mkdtemp(path.join(tmpdir(), 'cc-haha-ripgrep-offline-'))
+    tempDirs.push(fixtureDir)
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (() => {
+      throw new Error('unexpected network access')
+    }) as typeof fetch
+
+    try {
+      const destination = await prepareRipgrep({
+        targetTriple: 'aarch64-apple-darwin',
+        archivePath: '',
+        binariesDir: fixtureDir,
+      })
+
+      expect(destination).toBe(path.join(fixtureDir, 'rg'))
+      for (const fileName of RIPGREP_LICENSE_FILES) {
+        expect(
+          await readFile(path.join(fixtureDir, 'ripgrep-licenses', fileName), 'utf8'),
+        ).not.toHaveLength(0)
+      }
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })
 

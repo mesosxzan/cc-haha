@@ -5,7 +5,9 @@ import { assertWindowsConsoleSubsystem } from './assert-windows-console-subsyste
 import { buildNativeAgentDesktop } from './native-agent-desktop'
 import {
   getBundledRipgrepName,
+  getVendoredRipgrepPath,
   stageRipgrepLicenses,
+  stageVendoredRipgrep,
 } from './prepare-ripgrep'
 import {
   SIDECAR_SIGNING_IDENTIFIER,
@@ -89,6 +91,12 @@ async function stageHostRipgrepForOfflineBuild() {
     await Bun.file(destination).exists() &&
     await hasMatchingRipgrepManifest(manifestPath, targetTriple)
   ) {
+    return
+  }
+
+  if (await Bun.file(getVendoredRipgrepPath(targetTriple)).exists()) {
+    await stageVendoredRipgrep({ targetTriple, binariesDir })
+    console.log(`[build-sidecars] staged vendored ripgrep for offline build: ${destination}`)
     return
   }
 
