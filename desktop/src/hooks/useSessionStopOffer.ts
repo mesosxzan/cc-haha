@@ -24,6 +24,9 @@ export function useSessionStopOffer(sessionId: string | null | undefined): Sessi
   const isSubagentTab = useTabStore((state) =>
     sessionId ? state.tabs.find((tab) => tab.sessionId === sessionId)?.type === 'subagent' : false,
   )
+  const isSubagentRun = useChatStore((state) =>
+    sessionId ? Boolean(state.sessions[sessionId]?.subagentRunTarget) : false,
+  )
   const turnRunning = useChatStore((state) => sessionId ? (state.sessions[sessionId]?.chatState ?? 'idle') !== 'idle' : false)
   const hasRunningSubagents = useChatStore((state) =>
     sessionId ? hasRunningSubagentTasks(state.sessions[sessionId]?.backgroundAgentTasks) : false,
@@ -39,7 +42,7 @@ export function useSessionStopOffer(sessionId: string | null | undefined): Sessi
     const latest = sessionId ? state.workbenchesBySession[sessionId]?.snapshots.at(-1) : undefined
     return isTeamRunning(decodeActiveTeamPlanDescriptor(activeTeamPlanDescriptor), latest)
   })
-  if (!sessionId || isMemberSession || isSubagentTab) return null
+  if (!sessionId || isMemberSession || isSubagentTab || isSubagentRun) return null
   if (turnRunning) return 'turn'
   if (hasRunningSubagents || teamRunning) return 'background'
   return null

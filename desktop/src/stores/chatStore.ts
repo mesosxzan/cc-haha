@@ -3,6 +3,15 @@ import { parseScheduledTaskResult, validScheduledTaskTrigger } from '@/lib/sched
 import type { ScheduledTaskTrigger } from '@/types/task'
 import { isInlineImagePath } from '@/lib/attachmentImages'
 import { isSideChatSession } from '@/lib/sideChatSessions'
+import {
+  canonicalNestedAgentToolUseId,
+  getVisibleWorkspaceSubagentRunSessionIds,
+  isSubagentRunSessionId,
+  isTeamMemberAgentSpawnInput,
+  notifySubagentStarted,
+  subagentStartTitleFromInput,
+  type SubagentRunTarget,
+} from '@/lib/subagentRunSessions'
 import { CHAT_HISTORY_CACHE_BYTES, historyCacheBytes } from '../lib/chatHistoryCache'
 import { normalizeSessionReferences, splitSessionReferenceContext } from '@/lib/sessionReferences'
 import { create } from 'zustand'
@@ -289,6 +298,12 @@ export type PerSessionState = {
   /** True once in-memory terminal-count bounding evicted at least one notification for this session. */
   agentTaskNotificationsEvicted?: boolean
   backgroundAgentTasks?: Record<string, BackgroundAgentTask>
+  /**
+   * Set on the synthetic chat session rendered for a SubAgent run. Workspace
+   * side tabs have no top-level `subagent` tab row, so this metadata is the
+   * single source of truth for direct-agent sends, composer behavior and Stop.
+   */
+  subagentRunTarget?: SubagentRunTarget
   stoppingBackgroundTaskIds?: Record<string, boolean>
   pendingBackgroundTaskStopFailures?: Record<string, string>
   stopAllSubagentsRequested?: boolean
@@ -3596,6 +3611,9 @@ export const useChatStore = create<ChatStore>((setState, get) => {
       const tabState = useTabStore.getState()
       const activeTab = tabState.tabs.find(tab => tab.sessionId === tabState.activeTabId)
       const activeIds = new Set([tabState.activeTabId, activeTab?.sourceSessionId, activeTab?.workbenchSessionId, activeTab?.teamLeadSessionId])
+      for (const runSessionId of getVisibleWorkspaceSubagentRunSessionIds()) {
+        activeIds.add(runSessionId)
+      }
       // Keep the chat the user just left warm while a non-chat page is open.
       // Other idle tabs remain eligible, and closing this tab releases it.
       if (activeTab?.type !== 'session' && tabState.tabs.some(tab => tab.type === 'session' && tab.sessionId === lastViewedSessionId)) {
@@ -4014,9 +4032,16 @@ export const useChatStore = create<ChatStore>((setState, get) => {
     const subagentTab = useTabStore.getState().tabs.find(
       (tab) => tab.sessionId === sessionId && tab.type === 'subagent',
     )
-    const isSubagentSession = Boolean(
-      subagentTab?.sourceSessionId && subagentTab.subagentToolUseId,
+    const subagentTarget = get().sessions[sessionId]?.subagentRunTarget ?? (
+      subagentTab?.sourceSessionId && subagentTab.subagentToolUseId
+        ? {
+            sourceSessionId: subagentTab.sourceSessionId,
+            toolUseId: subagentTab.subagentToolUseId,
+            ...(subagentTab.subagentTaskId ? { taskId: subagentTab.subagentTaskId } : {}),
+          }
+        : null
     )
+    const isSubagentSession = Boolean(subagentTarget)
     const isDirectAgentSession = isMemberSession || isSubagentSession
     const outgoing: ClientMessage = {
       type: 'user_message',
@@ -4175,16 +4200,12 @@ export const useChatStore = create<ChatStore>((setState, get) => {
       return true
     }
 
-    if (
-      isSubagentSession &&
-      subagentTab?.sourceSessionId &&
-      subagentTab.subagentToolUseId
-    ) {
+    if (isSubagentSession && subagentTarget) {
       void subagentsApi.sendMessage(
-        subagentTab.sourceSessionId,
-        subagentTab.subagentToolUseId,
+        subagentTarget.sourceSessionId,
+        subagentTarget.toolUseId,
         userFacingContent,
-        subagentTab.subagentTaskId,
+        subagentTarget.taskId,
       ).catch((err) => {
         set((s) => ({
           sessions: updateSessionIn(s.sessions, sessionId, (session) => {
@@ -6437,6 +6458,27 @@ export const useChatStore = create<ChatStore>((setState, get) => {
         } else if (!parentToolUseId && TASK_TOOL_NAMES.has(toolName)) {
           const useId = msg.toolUseId || session?.activeToolUseId
           if (useId) addPendingTaskToolUseId(sessionId, useId)
+        }
+        if (toolName === 'Agent' && toolUseId && !parentToolUseId) {
+          const syntheticRun = isSubagentRunSessionId(sessionId)
+          const runTarget = syntheticRun ? get().sessions[sessionId]?.subagentRunTarget : undefined
+          // Team-member tabs are synthetic too (tabStore.TEAM_MEMBER_TAB_PREFIX).
+          const isTeamMemberSession = sessionId.startsWith('team-member:')
+          if (!isTeamMemberSession && (!syntheticRun || runTarget)) {
+            const sourceSessionId = syntheticRun && runTarget
+              ? runTarget.sourceSessionId
+              : sessionId
+            const startToolUseId = syntheticRun && runTarget
+              ? canonicalNestedAgentToolUseId(runTarget.toolUseId, runTarget.agentId, toolUseId)
+              : toolUseId
+            if (!isTeamMemberAgentSpawnInput(msg.input)) {
+              notifySubagentStarted({
+                sourceSessionId,
+                toolUseId: startToolUseId,
+                title: subagentStartTitleFromInput(msg.input),
+              })
+            }
+          }
         }
         break
       }

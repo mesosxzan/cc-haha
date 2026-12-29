@@ -3654,7 +3654,7 @@ describe('MessageList nested tool calls', () => {
     expect(screen.getByRole('button', { name: 'Close dialog' })).toBeTruthy()
   })
 
-  it('opens the SubAgent run tab from an agent tool card', () => {
+  it('opens the SubAgent run in the workspace side panel from an agent tool card', () => {
     useChatStore.setState({
       sessions: {
         [ACTIVE_TAB]: makeSessionState({
@@ -3677,14 +3677,18 @@ describe('MessageList nested tool calls', () => {
     fireEvent.click(screen.getByRole('button', { name: /dispatched an agent/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Open run Inspect src/components' }))
 
-    const expectedTabId = '__subagent__active-tab__agent-1'
-    expect(useTabStore.getState().activeTabId).toBe(expectedTabId)
-    expect(useTabStore.getState().tabs.find((tab) => tab.sessionId === expectedTabId)).toMatchObject({
-      title: 'Inspect src/components',
-      type: 'subagent',
-      sourceSessionId: ACTIVE_TAB,
-      subagentToolUseId: 'agent-1',
-    })
+    const workspace = useWorkspaceStore.getState().getSession(ACTIVE_TAB)
+    expect(workspace.tabs).toEqual([
+      expect.objectContaining({
+        kind: 'subagent',
+        title: 'Inspect src/components',
+        sourceSessionId: ACTIVE_TAB,
+        toolUseId: 'agent-1',
+      }),
+    ])
+    expect(workspace.layout).toBe('split')
+    expect(useTabStore.getState().activeTabId).toBe(ACTIVE_TAB)
+    expect(useTabStore.getState().tabs.some((tab) => tab.type === 'subagent')).toBe(false)
   })
 
   it('keeps async launched agents in running state until a terminal notification arrives', () => {

@@ -7,6 +7,7 @@ import { useWorkspaceBrowserStore } from './workspaceBrowserStore'
 import { useWorkspaceContentStore } from './workspaceContentStore'
 import { useBrowserUseStore } from './browserUseStore'
 import { clampWorkspaceSideWidth, WORKSPACE_SIDE_DEFAULT_WIDTH } from '../lib/workspace/sidePanelSize'
+import { syncVisibleWorkspaceSubagentRuns } from '../lib/subagentRunSessions'
 import {
   DEFAULT_REVIEW_SOURCE,
   basenameOf,
@@ -491,7 +492,10 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const activate = options.background !== true
     const preview = options.preview === true
     const reveal = options.reveal !== false
+    const moveFocus = options.focus !== false
     let createdId: string | null = null
+    const focusTab = (state: WorkspaceSessionState, focusTarget: WorkspaceFocusRequest['target']) =>
+      moveFocus ? withFocus(state, focusTarget) : state
 
     set((store) => {
       const current = session(store.bySession, sessionId)
@@ -504,7 +508,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         if (existing) {
           createdId = existing.id
           const next = activate
-            ? withFocus({ ...current, activeSideTabId: existing.id, layout: current.layout === 'hidden' ? 'split' : current.layout }, 'active-side-tab')
+            ? focusTab({ ...current, activeSideTabId: existing.id, layout: current.layout === 'hidden' ? 'split' : current.layout }, 'active-side-tab')
             : current
           return { bySession: { ...store.bySession, [sessionId]: next } }
         }
@@ -526,7 +530,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
           }
           let next: WorkspaceSessionState = { ...current, tabs }
           if (activate) {
-            next = withFocus(
+            next = focusTab(
               { ...next, activeSideTabId: existing.id, layout: next.layout === 'hidden' ? 'split' : next.layout },
               'active-side-tab',
             )
@@ -549,7 +553,34 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
           }
           let next: WorkspaceSessionState = { ...current, tabs }
           if (activate) {
-            next = withFocus(
+            next = focusTab(
+              { ...next, activeSideTabId: existing.id, layout: next.layout === 'hidden' ? 'split' : next.layout },
+              'active-side-tab',
+            )
+          }
+          return { bySession: { ...store.bySession, [sessionId]: next } }
+        }
+      }
+
+      if (target.kind === 'subagent') {
+        const existing = dockTabs.find((tab) => (
+          tab.kind === 'subagent' &&
+          tab.sourceSessionId === target.sourceSessionId &&
+          tab.toolUseId === target.toolUseId
+        ))
+        if (existing && existing.kind === 'subagent') {
+          createdId = existing.id
+          const index = current.tabs.findIndex((tab) => tab.id === existing.id)
+          const tabs = [...current.tabs]
+          tabs[index] = {
+            ...existing,
+            ...(target.title?.trim() ? { title: target.title } : {}),
+            ...(target.taskId ? { taskId: target.taskId } : {}),
+            preview: false,
+          }
+          let next: WorkspaceSessionState = { ...current, tabs }
+          if (activate) {
+            next = focusTab(
               { ...next, activeSideTabId: existing.id, layout: next.layout === 'hidden' ? 'split' : next.layout },
               'active-side-tab',
             )
@@ -578,7 +609,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
           } as WorkspaceTab
           let next: WorkspaceSessionState = { ...current, tabs }
           if (activate) {
-            next = withFocus(
+            next = focusTab(
               { ...next, [activeIdKey(dock)]: existing.id, layout: next.layout === 'hidden' ? 'split' : next.layout },
               'active-side-tab',
             )
@@ -606,7 +637,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
           }
           let next: WorkspaceSessionState = { ...current, tabs }
           if (activate) {
-            next = withFocus(
+            next = focusTab(
               { ...next, activeSideTabId: existing.id, layout: next.layout === 'hidden' ? 'split' : next.layout },
               'active-side-tab',
             )
@@ -620,7 +651,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         if (existing) {
           createdId = existing.id
           const next = activate
-            ? withFocus(
+            ? focusTab(
                 {
                   ...current,
                   [activeIdKey(dock)]: existing.id,
@@ -668,6 +699,19 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
             taskId: target.taskId,
             ...(target.title ? { title: target.title } : {}),
             ...(target.toolUseId ? { toolUseId: target.toolUseId } : {}),
+          }
+          break
+        case 'subagent':
+          tab = {
+            id: nextId('wt-subagent'),
+            kind: 'subagent',
+            dock: 'side',
+            preview: false,
+            createdAt,
+            sourceSessionId: target.sourceSessionId,
+            toolUseId: target.toolUseId,
+            title: target.title?.trim() ?? '',
+            ...(target.taskId ? { taskId: target.taskId } : {}),
           }
           break
         case 'file':
@@ -744,7 +788,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         ...(replaceTabId ? { replaceTabId } : {}),
       })
       const next = activate && (dock !== 'side' || reveal || current.layout !== 'hidden')
-        ? withFocus(inserted, dock === 'side' ? 'active-side-tab' : 'active-bottom-tab')
+        ? focusTab(inserted, dock === 'side' ? 'active-side-tab' : 'active-bottom-tab')
         : inserted
       return { bySession: { ...store.bySession, [sessionId]: next } }
     })
@@ -1094,6 +1138,15 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   replaceAll: (bySession) => set({ bySession }),
 }))
 
+// Keep the dependency-free registry used by chatStore cache retention in sync
+// with the workspace's SubAgent tabs. Tests that seed bySession directly hit
+// the same subscription.
+useWorkspaceStore.subscribe((state, previous) => {
+  if (state.bySession !== previous.bySession) {
+    syncVisibleWorkspaceSubagentRuns(state.bySession)
+  }
+})
+
 /** Convenience for the many call sites that only need "is it showing". */
 export function isWorkspaceVisible(state: WorkspaceSessionState) {
   return state.layout !== 'hidden'
@@ -1104,6 +1157,7 @@ export function workspaceTabTitle(
   labels: {
     sideChat?: string
     backgroundTask?: string
+    subagent?: string
     remoteBrowser?: string
     newTab: string
     review: string
@@ -1116,6 +1170,8 @@ export function workspaceTabTitle(
       return labels.sideChat ?? labels.newTab
     case 'background-task':
       return tab.title?.trim() || labels.backgroundTask || tab.taskId
+    case 'subagent':
+      return tab.title?.trim() || labels.subagent || labels.newTab
     case 'file':
       // Opening "Files" with nothing selected is a tree waiting for a choice;
       // an empty basename would render as a nameless tab.

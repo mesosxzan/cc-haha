@@ -77,6 +77,7 @@ import type { ActiveGoalState, TokenUsage } from '../types/chat'
 import type { TeamMember } from '../types/team'
 import { useWorkspaceAdaptiveLayout } from '@/hooks/useWorkspaceAdaptiveLayout'
 import { useMobileViewport } from '../hooks/useMobileViewport'
+import { useOpenSubagentRun } from '../hooks/useOpenSubagentRun'
 import { useWorkspaceShortcuts } from '../hooks/useWorkspaceShortcuts'
 import { useWorkspaceFocusReturn } from '../hooks/useWorkspaceFocusReturn'
 import { isDesktopRuntime } from '../lib/desktopRuntime'
@@ -725,6 +726,7 @@ export function ActiveSession({ sessionId, active = true }: { sessionId?: string
     closeActivityPanel(activeTabId)
   }, [activeTabId, closeActivityPanel, isActivityPanelOpen, showRightPanel])
 
+  const openSubagentRun = useOpenSubagentRun()
   const handleOpenSubagentRun = useCallback((payload: OpenSubagentPayload) => {
     if (
       payload.teamName &&
@@ -740,14 +742,16 @@ export function ActiveSession({ sessionId, active = true }: { sessionId?: string
       return
     }
 
-    const targetSessionId = useTabStore.getState().openSubagentTab(
-      payload.sessionId,
-      payload.toolUseId,
-      payload.title,
-      payload.taskId,
-    )
-    useActivityPanelStore.getState().open(targetSessionId)
-  }, [])
+    const result = openSubagentRun({
+      sourceSessionId: payload.sessionId,
+      toolUseId: payload.toolUseId,
+      title: payload.title,
+      taskId: payload.taskId,
+    })
+    if (result.kind === 'tab' && result.tabId) {
+      useActivityPanelStore.getState().open(result.tabId)
+    }
+  }, [openSubagentRun])
   const handleOpenTeamMember = useCallback((member: TeamMember) => {
     useTeamStore.getState().openMemberSession(member)
   }, [])

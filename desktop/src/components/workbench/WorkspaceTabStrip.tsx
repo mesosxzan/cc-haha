@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { MessageCircle, FolderClosed, Globe, Monitor, Ellipsis, Plus, SquareTerminal, SquareSplitVertical, X } from 'lucide-react'
+import { Bot, MessageCircle, FolderClosed, Globe, Monitor, Ellipsis, Plus, SquareTerminal, SquareSplitVertical, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { StatusDot } from '@/components/ui/Badge'
 import { tabChipClass, tabChipLabelClass } from '@/components/ui/tabChip'
@@ -19,6 +19,7 @@ const DRAG_START_THRESHOLD = 4
 const KIND_ICON = {
   'side-chat': MessageCircle,
   'background-task': SquareTerminal,
+  subagent: Bot,
   file: FolderClosed,
   browser: Globe,
   'remote-browser': Monitor,
@@ -261,6 +262,7 @@ export function WorkspaceTabStrip({
               review: t('workspace.reviewTabTitle'),
               sideChat: t('sideChat.title'),
               backgroundTask: t('workspace.backgroundTask.header'),
+              subagent: t('workspace.subagentTabTitle'),
               remoteBrowser: t('workspace.remoteBrowserTabTitle'),
               files: t('workspace.files.openTitle'),
               terminal: (ordinal) => t('workspace.terminalTabTitle', { n: ordinal }),

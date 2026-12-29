@@ -1142,6 +1142,7 @@ export const en = {
   'workspace.reviewTabTitle': 'Review',
   'workspace.terminalTabTitle': 'Terminal {n}',
   'workspace.backgroundTask.header': 'Background Task Output',
+  'workspace.subagentTabTitle': 'SubAgent',
   'workspace.backgroundTask.toggleWrap': 'Toggle word wrap',
   'workspace.backgroundTask.copyCommand': 'Copy command',
   'workspace.backgroundTask.loading': 'Loading output…',

@@ -1143,6 +1143,7 @@ export const zh: Record<TranslationKey, string> = {
   'workspace.reviewTabTitle': '審查',
   'workspace.terminalTabTitle': '終端機 {n}',
   'workspace.backgroundTask.header': '後臺任務輸出',
+  'workspace.subagentTabTitle': 'SubAgent',
   'workspace.backgroundTask.toggleWrap': '切換自動換行',
   'workspace.backgroundTask.copyCommand': '複製命令',
   'workspace.backgroundTask.loading': '正在載入輸出…',

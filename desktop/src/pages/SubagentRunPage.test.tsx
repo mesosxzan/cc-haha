@@ -60,6 +60,7 @@ import { subagentsApi } from '../api/subagents'
 import { createDefaultSessionState, useChatStore } from '../stores/chatStore'
 import { useActivityPanelStore } from '../stores/activityPanelStore'
 import { SUBAGENT_TAB_PREFIX, useTabStore } from '../stores/tabStore'
+import { useWorkspaceStore } from '../stores/workspaceStore'
 import { memberSessionId, useTeamStore } from '../stores/teamStore'
 import { useWorkflowStore } from '../stores/workflowStore'
 import { SubagentRunPage, TeamMemberRunPage } from './SubagentRunPage'
@@ -156,6 +157,7 @@ describe('SubagentRunPage', () => {
     useSettingsStore.setState({ locale: 'en' })
     useChatStore.setState({ sessions: {} })
     useTabStore.setState({ tabs: [], activeTabId: null })
+    useWorkspaceStore.setState({ bySession: {} })
     useActivityPanelStore.setState({
       openSessionId: null,
       selectedSectionBySession: {},

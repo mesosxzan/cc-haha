@@ -1143,6 +1143,7 @@ export const jp: Record<TranslationKey, string> = {
   'workspace.reviewTabTitle': 'レビュー',
   'workspace.terminalTabTitle': 'ターミナル {n}',
   'workspace.backgroundTask.header': 'バックグラウンドタスク出力',
+  'workspace.subagentTabTitle': 'SubAgent',
   'workspace.backgroundTask.toggleWrap': '折り返しを切り替え',
   'workspace.backgroundTask.copyCommand': 'コマンドをコピー',
   'workspace.backgroundTask.loading': '出力を読み込み中…',

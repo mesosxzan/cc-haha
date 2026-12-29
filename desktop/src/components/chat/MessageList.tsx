@@ -2493,7 +2493,7 @@ export function MessageList({
     tab.sessionId === resolvedSessionId &&
     (tab.type === 'subagent' || tab.type === 'team-member')
   )))
-  const isDirectAgentSession = isMemberSession || isAgentRunTab
+  const isDirectAgentSession = isMemberSession || isAgentRunTab || Boolean(sessionState?.subagentRunTarget)
   const isSideChatSession = useSideChatStore((s) => Boolean(resolvedSessionId && s.entries[resolvedSessionId]))
   const teamWorkbench = useTeamStore((s) =>
     resolvedSessionId ? s.workbenchesBySession[resolvedSessionId] : undefined,

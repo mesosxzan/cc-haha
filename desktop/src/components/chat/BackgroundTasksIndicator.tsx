@@ -5,6 +5,7 @@ import { StatusDot } from '@/components/ui/Badge'
 import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { useDismissable } from '@/hooks/useDismissable'
 import { useMobileViewport } from '@/hooks/useMobileViewport'
+import { useOpenSubagentRun } from '@/hooks/useOpenSubagentRun'
 import { useTranslation } from '@/i18n'
 import {
   listRunningNonSubagentBackgroundTasks,
@@ -13,7 +14,6 @@ import {
 import { resolveBackgroundTaskTitle } from '@/lib/backgroundTaskOutput'
 import { workspaceOpen } from '@/lib/workspace/openTarget'
 import { useActivityPanelStore } from '@/stores/activityPanelStore'
-import { useTabStore } from '@/stores/tabStore'
 import type { BackgroundAgentTask, UIMessage } from '@/types/chat'
 
 const HOVER_CLOSE_DELAY_MS = 160
@@ -269,6 +269,7 @@ export function RunningSubagentsIndicator({
   onOpenAgentRun,
 }: RunningSubagentsIndicatorProps) {
   const t = useTranslation()
+  const openSubagentRun = useOpenSubagentRun()
 
   const items = useMemo<RunningTaskPopoverItem[]>(
     () => listRunningSubagentTasks(backgroundTasks)
@@ -291,18 +292,20 @@ export function RunningSubagentsIndicator({
           title,
         })
       } else {
-        const targetSessionId = useTabStore.getState().openSubagentTab(
-          sessionId,
-          task.toolUseId,
+        const result = openSubagentRun({
+          sourceSessionId: sessionId,
+          toolUseId: task.toolUseId,
           title,
-          task.taskId,
-        )
-        useActivityPanelStore.getState().open(targetSessionId)
+          taskId: task.taskId,
+        })
+        if (result.kind === 'tab' && result.tabId) {
+          useActivityPanelStore.getState().open(result.tabId)
+        }
       }
       return
     }
     useActivityPanelStore.getState().open(sessionId)
-  }, [onOpenAgentRun, sessionId])
+  }, [onOpenAgentRun, openSubagentRun, sessionId])
 
   if (items.length === 0) return null
 

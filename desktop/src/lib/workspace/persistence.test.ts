@@ -532,6 +532,22 @@ it('omits ephemeral background-task tabs during serialization without leaving an
   expect(saved.sessions.parent?.activeSideTabId).toBeNull()
 })
 
+it('omits ephemeral SubAgent tabs during serialization without leaving an empty side panel', () => {
+  const store = useWorkspaceStore.getState()
+  store.openTarget('parent', { kind: 'terminal', dock: 'bottom', cwd: '/repo' })
+  store.openTarget('parent', {
+    kind: 'subagent',
+    sourceSessionId: 'parent',
+    toolUseId: 'tool-1',
+    title: 'Audit auth',
+  })
+  const state = useWorkspaceStore.getState()
+  const saved = serializeWorkspace(state.bySession, state)
+  expect(JSON.stringify(saved)).not.toContain('tool-1')
+  expect(saved.sessions.parent?.layout).toBe('hidden')
+  expect(saved.sessions.parent?.activeSideTabId).toBeNull()
+})
+
 it('omits ephemeral remote-browser tabs during serialization without leaving an empty side panel', () => {
   const store = useWorkspaceStore.getState()
   store.openTarget('parent', { kind: 'terminal', dock: 'bottom', cwd: '/repo' })

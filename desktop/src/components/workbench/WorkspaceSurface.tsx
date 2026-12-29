@@ -29,6 +29,7 @@ import { WorkspaceAddMenu } from './WorkspaceAddMenu'
 import { WorkspaceBrowserTab } from './WorkspaceBrowserTab'
 import { WorkspaceRemoteBrowserTab } from './WorkspaceRemoteBrowserTab'
 import { WorkspaceBackgroundTaskTab } from './WorkspaceBackgroundTaskTab'
+import { WorkspaceSubagentTab } from './WorkspaceSubagentTab'
 import { WorkspaceTerminalTab } from './WorkspaceTerminalTab'
 import { useWorkspaceFileWatch } from '@/lib/workspace/useWorkspaceFileWatch'
 import { WorkspaceFileTab } from './WorkspaceFileTab'
@@ -269,6 +270,8 @@ export function WorkspaceSurface({
           <SideChatSurface parentSessionId={sessionId} sideChatId={activeTab.sideChatId} visible={visible} />
         ) : activeTab.kind === 'background-task' ? (
           <WorkspaceBackgroundTaskTab sessionId={sessionId} tab={activeTab} active={visible} />
+        ) : activeTab.kind === 'subagent' ? (
+          <WorkspaceSubagentTab workspaceSessionId={sessionId} tab={activeTab} active={visible} />
         ) : activeTab.kind === 'remote-browser' ? (
           <WorkspaceRemoteBrowserTab sessionId={sessionId} tab={activeTab} active={visible} />
         ) : activeTab.kind === 'browser' ? (

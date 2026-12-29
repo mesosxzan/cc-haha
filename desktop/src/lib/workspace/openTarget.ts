@@ -70,6 +70,25 @@ export const workspaceOpen = {
       ...(options?.origin ? { origin: options.origin } : {}),
     })
   },
+  subagent(sourceSessionId: string, toolUseId: string, options?: {
+    title?: string
+    taskId?: string
+    background?: boolean
+    focus?: boolean
+  }) {
+    return openWorkspaceTarget({
+      sessionId: sourceSessionId,
+      target: {
+        kind: 'subagent',
+        sourceSessionId,
+        toolUseId,
+        ...(options?.title ? { title: options.title } : {}),
+        ...(options?.taskId ? { taskId: options.taskId } : {}),
+      },
+      ...(options?.background ? { background: true } : {}),
+      ...(options?.focus === false ? { focus: false } : {}),
+    })
+  },
   file(sessionId: string, path: string, options?: {
     line?: number
     column?: number

@@ -411,7 +411,7 @@ export function ChatInput({ variant = 'default', compact = false, sessionId, vis
     pasteGenerationRef.current += 1
   }, [])
 
-  const isMemberSession = !!memberInfo || activeTabType === 'subagent'
+  const isMemberSession = !!memberInfo || activeTabType === 'subagent' || Boolean(sessionState?.subagentRunTarget)
   const { gitInfo, refreshGitInfo } = useSessionGitInfo({
     sessionId: activeTabId,
     enabled: Boolean(activeTabId) && !isMemberSession,

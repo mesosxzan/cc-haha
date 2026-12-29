@@ -16,7 +16,7 @@
  * up destroying a page whenever the panel switched modes.
  */
 
-export type WorkspaceTabKind = 'file' | 'browser' | 'remote-browser' | 'review' | 'terminal' | 'side-chat' | 'background-task'
+export type WorkspaceTabKind = 'file' | 'browser' | 'remote-browser' | 'review' | 'terminal' | 'side-chat' | 'background-task' | 'subagent'
 
 /** Where a tab is parked. Only terminals may use `bottom`. */
 export type WorkspaceDock = 'side' | 'bottom'
@@ -168,9 +168,24 @@ export type WorkspaceBackgroundTaskTab = WorkspaceTabBase & {
   toolUseId?: string
 }
 
+/**
+ * A SubAgent run opened from the chat or the activity rail. The run's
+ * transcript is synthetic chat state keyed by `sourceSessionId` + `toolUseId`,
+ * so the tab carries the addressing pair instead of a live host handle.
+ */
+export type WorkspaceSubagentTab = WorkspaceTabBase & {
+  kind: 'subagent'
+  dock: 'side'
+  sourceSessionId: string
+  toolUseId: string
+  taskId?: string
+  title: string
+}
+
 export type WorkspaceTab =
   | WorkspaceSideChatTab
   | WorkspaceBackgroundTaskTab
+  | WorkspaceSubagentTab
   | WorkspaceFileTab
   | WorkspaceBrowserTab
   | WorkspaceRemoteBrowserTab
@@ -185,6 +200,13 @@ export type WorkspaceTarget =
       taskId: string
       title?: string
       toolUseId?: string
+    }
+  | {
+      kind: 'subagent'
+      sourceSessionId: string
+      toolUseId: string
+      taskId?: string
+      title?: string
     }
   | {
       kind: 'file'
@@ -220,6 +242,12 @@ export type WorkspaceOpenOptions = {
   preview?: boolean
   /** Leave the current tab active — used by background/agent-driven opens. */
   background?: boolean
+  /**
+   * Move keyboard focus into the opened tab. Defaults to true; an automatic
+   * open (e.g. a SubAgent starting while the user is typing) passes false so
+   * the panel appears without stealing focus from the composer.
+   */
+  focus?: boolean
   /**
    * Whether opening a side-dock tab should expand a currently hidden workspace
    * panel into split layout. Defaults to true; Browser Use passes false when
@@ -290,6 +318,10 @@ export function isReviewTab(tab: WorkspaceTab): tab is WorkspaceReviewTab {
 
 export function isBackgroundTaskTab(tab: WorkspaceTab): tab is WorkspaceBackgroundTaskTab {
   return tab.kind === 'background-task'
+}
+
+export function isSubagentTab(tab: WorkspaceTab): tab is WorkspaceSubagentTab {
+  return tab.kind === 'subagent'
 }
 
 /** A blank browser tab is one placeholder another kind may replace. */

@@ -5,6 +5,7 @@ import { subagentsApi, type SubagentRunResponse } from '../../api/subagents'
 import { useChatStore } from '../../stores/chatStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTabStore } from '../../stores/tabStore'
+import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useActivityDisplayModeStore } from '../../stores/activityDisplayModeStore'
 import type { AgentTaskNotification, UIMessage } from '../../types/chat'
 
@@ -71,6 +72,7 @@ describe('ToolCallGroup Agent result modal (#2156)', () => {
       tabs: [{ sessionId: SESSION_ID, title: 'Test', type: 'session' as const, status: 'idle' }],
     })
     useChatStore.setState({ sessions: {} })
+    useWorkspaceStore.setState({ bySession: {} })
   })
 
   it('opens an untruncated subagent report without fetching from the server or showing a truncation banner', () => {
@@ -352,9 +354,16 @@ describe('ToolCallGroup Agent result modal (#2156)', () => {
     const notice = await within(evictedDialog).findByTestId('agent-result-truncation-notice')
     expect(notice.textContent).toContain('no longer cached in memory')
 
-    const openSubagentTab = vi.spyOn(useTabStore.getState(), 'openSubagentTab')
     fireEvent.click(within(notice).getByRole('button', { name: 'Open run' }))
-    expect(openSubagentTab).toHaveBeenCalledWith(SESSION_ID, TOOL_USE_ID, 'Audit infrastructure module')
+    expect(useWorkspaceStore.getState().getSession(SESSION_ID).tabs).toEqual([
+      expect.objectContaining({
+        kind: 'subagent',
+        sourceSessionId: SESSION_ID,
+        toolUseId: TOOL_USE_ID,
+        title: 'Audit infrastructure module',
+      }),
+    ])
+    expect(useWorkspaceStore.getState().getSession(SESSION_ID).layout).toBe('split')
   })
 
   it('renders a synchronous Agent tool_result immediately without fetching even when agentTaskNotificationsEvicted is true', () => {

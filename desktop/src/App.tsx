@@ -8,6 +8,7 @@ import { isPublicAccessRuntime } from './lib/publicAccessRuntime'
 import { useChatStore } from './stores/chatStore'
 import { installHiddenSessionRelease } from './stores/hiddenSessionRelease'
 import { installSessionTabLimit } from './stores/sessionTabLimit'
+import { installSubagentWorkspaceAutoOpen } from './lib/workspace/subagentAutoOpen'
 import { useMobileShellLayout } from './components/mobile/mobileShellLayout'
 import { isDesktopRuntime } from './lib/desktopRuntime'
 import { usePowerSettingsStore } from './stores/powerSettingsStore'
@@ -49,6 +50,11 @@ function ConnectedApp() {
   // Phones and tablets keep one page on screen; their tabs are only a way back.
   useEffect(
     () => (shellLayout === 'desktop' ? installSessionTabLimit() : undefined),
+    [shellLayout],
+  )
+  // A SubAgent starting opens its run in the right workspace panel on desktop.
+  useEffect(
+    () => (shellLayout === 'desktop' ? installSubagentWorkspaceAutoOpen() : undefined),
     [shellLayout],
   )
   useEffect(() => {

@@ -35,7 +35,9 @@ import {
   settleAgentRunSession,
   useChatStore,
 } from '../stores/chatStore'
-import { SUBAGENT_TAB_PREFIX, useTabStore } from '../stores/tabStore'
+import { useTabStore } from '../stores/tabStore'
+import { subagentRunSessionId, canonicalNestedAgentToolUseId } from '../lib/subagentRunSessions'
+import { useOpenSubagentRun } from '../hooks/useOpenSubagentRun'
 import { teamIdentityKey, useTeamStore } from '../stores/teamStore'
 import { useActivityPanelStore } from '../stores/activityPanelStore'
 import { runsForOwner, runsForSession, useWorkflowStore } from '../stores/workflowStore'
@@ -67,11 +69,20 @@ export function SubagentRunPage({
   toolUseId,
   taskId,
   title,
+  embedded = false,
+  active = true,
+  onBack,
 }: {
   sourceSessionId: string
   toolUseId: string
   taskId?: string
   title: string
+  /** True when rendered inside a right workspace panel tab. */
+  embedded?: boolean
+  /** False while the hosting workspace panel is hidden behind another page. */
+  active?: boolean
+  /** Workspace mode: close/return from the side tab. Omitted for the legacy top-level tab. */
+  onBack?: () => void
 }) {
   const t = useTranslation()
   const [response, setResponse] = useState<{
@@ -86,12 +97,10 @@ export function SubagentRunPage({
   const requestIdRef = useRef(0)
   const abortControllerRef = useRef<AbortController | null>(null)
   const workflowAgentStatusRef = useRef<SubagentRunStatus | undefined>(undefined)
-  const tabId = useTabStore((state) => {
-    const activeTab = state.tabs.find((tab) => tab.sessionId === state.activeTabId)
-    return activeTab?.type === 'subagent' && activeTab.subagentToolUseId === toolUseId
-      ? activeTab.sessionId
-      : `${SUBAGENT_TAB_PREFIX}${sourceSessionId}__${toolUseId}`
-  })
+  // The run session id is deterministic for both the top-level fallback tab and
+  // the workspace side tab, so a run keeps its live stream and cache across
+  // either presentation.
+  const tabId = subagentRunSessionId(sourceSessionId, toolUseId)
   // A reused page retains state while switching tabs. Stream revisions are
   // local to each session, so another tab's data must not reach its consumers.
   const currentResponse = response?.tabId === tabId ? response : null
@@ -177,11 +186,15 @@ export function SubagentRunPage({
   }, [data?.activityMessages, data?.messages, data?.activityComplete])
 
   const handleReturn = () => {
+    if (onBack) {
+      onBack()
+      return
+    }
     const store = useTabStore.getState()
     const activeTab = store.tabs.find((tab) => tab.sessionId === store.activeTabId)
     const returningTabId = activeTab?.type === 'subagent' && activeTab.subagentToolUseId === toolUseId
       ? activeTab.sessionId
-      : `${SUBAGENT_TAB_PREFIX}${sourceSessionId}__${toolUseId}`
+      : tabId
     if (useActivityPanelStore.getState().isOpen(returningTabId)) {
       useActivityPanelStore.getState().open(activeTab?.returnTabId ?? sourceSessionId)
     }
@@ -250,17 +263,18 @@ export function SubagentRunPage({
   }, [resolvedTaskId, sourceSessionId, tabId, toolUseId])
 
   useEffect(() => {
+    if (!active) return
     void load({ resetData: true })
     return () => {
       abortControllerRef.current?.abort()
     }
-  }, [load])
+  }, [active, load])
 
   useEffect(() => {
-    if (loading || isTerminalStaticRun) return
+    if (!active || loading || isTerminalStaticRun) return
     const timer = window.setTimeout(() => void load(), LIVE_RUN_REFRESH_MS)
     return () => window.clearTimeout(timer)
-  }, [data?.updatedAt, isTerminalStaticRun, load, loading])
+  }, [active, data?.updatedAt, isTerminalStaticRun, load, loading])
 
   useEffect(() => {
     if (!data) return
@@ -309,6 +323,12 @@ export function SubagentRunPage({
           ...state.sessions,
           [tabId]: {
             ...existing,
+            subagentRunTarget: {
+              sourceSessionId,
+              toolUseId,
+              ...(resolvedTaskId ? { taskId: resolvedTaskId } : {}),
+              ...(data.agentId ? { agentId: data.agentId } : {}),
+            },
             messages: preserveLiveConversation || (data.historyComplete === false && transcriptMessages.length === 0)
               ? existing.messages
               : [...transcriptMessages, ...localMessages],
@@ -332,7 +352,7 @@ export function SubagentRunPage({
         },
       }
     })
-  }, [data, effectiveStatus, responseActivityEpoch, responseStreamRevision, tabId])
+  }, [data, effectiveStatus, responseActivityEpoch, responseStreamRevision, resolvedTaskId, sourceSessionId, tabId, toolUseId])
 
   useEffect(() => {
     if (!data?.agentId) return
@@ -406,6 +426,8 @@ export function SubagentRunPage({
       readOnlyLabel={t('subagentRun.readOnly')}
       conversationTestId="subagent-conversation"
       readOnlyTestId="subagent-readonly-note"
+      embedded={embedded}
+      active={active}
     />
   )
 }
@@ -659,6 +681,8 @@ function AgentSessionView({
   readOnlyLabel,
   conversationTestId,
   readOnlyTestId,
+  embedded = false,
+  active = true,
 }: {
   kind: 'subagent' | 'team-member'
   sessionId: string
@@ -691,9 +715,13 @@ function AgentSessionView({
   readOnlyLabel: string
   conversationTestId: string
   readOnlyTestId: string
+  /** Rendered in the workspace side panel rather than as a full page. */
+  embedded?: boolean
+  active?: boolean
 }) {
   const t = useTranslation()
   const isMobileLayout = useMobileViewport() && !isDesktopRuntime()
+  const openSubagentRun = useOpenSubagentRun()
   const sessionState = useChatStore((state) => state.sessions[sessionId])
   const liveRunModel = useMemo(() => latestRunModel(sessionState?.messages), [sessionState?.messages])
   const runModel = model ?? liveRunModel
@@ -762,6 +790,7 @@ function AgentSessionView({
   const openActivityPanel = useActivityPanelStore((state) => state.open)
   const autoOpenedActivitySessionRef = useRef<string | null>(null)
   useEffect(() => {
+    if (embedded) return
     if (!hasVisibleActivity) {
       if (isActivityPanelOpen && autoOpenedActivitySessionRef.current === sessionId) {
         closeActivityPanel(sessionId)
@@ -775,37 +804,31 @@ function AgentSessionView({
     if (autoOpenedActivitySessionRef.current === sessionId) return
     autoOpenedActivitySessionRef.current = sessionId
     openActivityPanel(sessionId)
-  }, [closeActivityPanel, hasVisibleActivity, isActivityPanelOpen, openActivityPanel, sessionId])
-  const showActivityRail = hasVisibleActivity && !isMobileLayout
+  }, [closeActivityPanel, embedded, hasVisibleActivity, isActivityPanelOpen, openActivityPanel, sessionId])
+  const showActivityRail = hasVisibleActivity && !isMobileLayout && !embedded
   const isActivityRailOpen = showActivityRail && isActivityPanelOpen
   const handleOpenSubagent = useCallback((payload: OpenSubagentPayload) => {
-    const nestedToolUseId = runAgentId && runToolUseId
-      ? payload.toolUseId.includes('/')
-        // Resumed transcripts scope nested Agent ids as
-        // `<physical-fragment-agent>/<leaf-tool-id>`. Preserve that
-        // authoritative parent instead of substituting the newest fragment.
-        ? `${runToolUseId}/${payload.toolUseId}`
-        : `${runToolUseId}/${runAgentId}/${payload.toolUseId}`
-      : payload.toolUseId
-    const targetSessionId = useTabStore.getState().openSubagentTab(
+    const nestedToolUseId = canonicalNestedAgentToolUseId(runToolUseId, runAgentId, payload.toolUseId)
+    const result = openSubagentRun({
       sourceSessionId,
-      nestedToolUseId,
-      payload.title,
-      payload.taskId,
-      sessionId,
-    )
-    if (useActivityPanelStore.getState().isOpen(sessionId)) {
-      useActivityPanelStore.getState().open(targetSessionId)
+      toolUseId: nestedToolUseId,
+      title: payload.title,
+      taskId: payload.taskId,
+      returnTabId: sessionId,
+      // A top-level run/team-member page owns the whole content area and has
+      // no workspace panel beside it; nested opens stay top-level there.
+      forceTab: !embedded,
+    })
+    if (result.kind === 'tab' && result.tabId && useActivityPanelStore.getState().isOpen(sessionId)) {
+      useActivityPanelStore.getState().open(result.tabId)
     }
-  }, [runAgentId, runToolUseId, sessionId, sourceSessionId])
+  }, [openSubagentRun, runAgentId, runToolUseId, sessionId, sourceSessionId])
   // Cards rendered inside this page address their runs through the source
   // session, not this tab's `subagent:*` id — and a nested card needs the same
   // canonical parent prefix the "open" button uses.
   const resolveAgentActivityTarget = useCallback(({ toolUseId, taskId }: AgentActivityTarget) => ({
     sessionId: sourceSessionId,
-    toolUseId: runAgentId && runToolUseId
-      ? (toolUseId.includes('/') ? `${runToolUseId}/${toolUseId}` : `${runToolUseId}/${runAgentId}/${toolUseId}`)
-      : toolUseId,
+    toolUseId: canonicalNestedAgentToolUseId(runToolUseId, runAgentId, toolUseId),
     taskId,
   }), [runAgentId, runToolUseId, sourceSessionId])
   const handleClearFinishedBackgroundTasks = useCallback((taskKeys: string[]) => {
@@ -817,6 +840,8 @@ function AgentSessionView({
       surfaceKind="agent"
       agentRunKind={kind}
       isMobileLayout={isMobileLayout}
+      compact={embedded}
+      compactColumnClassName={embedded ? 'v6c-main-canvas min-w-0 flex-1' : undefined}
       activityRailOpen={isActivityRailOpen}
       contentRowTestId="agent-run-content-row"
       chatColumnTestId="agent-run-conversation-column"
@@ -830,7 +855,7 @@ function AgentSessionView({
           placement="rail"
         />
       ) : null}
-      overlay={hasVisibleActivity && isMobileLayout ? (
+      overlay={hasVisibleActivity && (isMobileLayout || embedded) ? (
         <SessionActivityPanel
           model={activityModel}
           open={isActivityPanelOpen}
@@ -844,10 +869,19 @@ function AgentSessionView({
       <SessionChatHeader
         mobileLayout={isMobileLayout}
         title={title}
-        compact={isMobileLayout}
+        compact={isMobileLayout || embedded}
         // On a phone the shell's top bar already carries Back (and the system
         // back gesture drives it); a second one here said the same thing twice.
-        leading={isMobileLayout ? undefined : (
+        leading={isMobileLayout ? undefined : embedded ? (
+          <IconButton
+            icon={<ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />}
+            label={backLabel}
+            size="sm"
+            tone="muted"
+            onClick={onBack}
+            className="mt-px shrink-0"
+          />
+        ) : (
           <Button
             variant="ghost"
             size="sm"
@@ -929,13 +963,14 @@ function AgentSessionView({
           <MessageList
             sessionId={sessionId}
             mobileLayout={isMobileLayout}
+            compact={embedded}
             onOpenAgentRun={handleOpenSubagent}
             resolveAgentActivityTarget={resolveAgentActivityTarget}
             renderUserPromptsAsMarkdown
           />
         </div>
       ) : null}
-      {ready && canSendMessage ? <ChatInput /> : null}
+      {ready && canSendMessage ? <ChatInput sessionId={sessionId} compact={embedded} visible={active} /> : null}
       {ready && !canSendMessage ? (
         <p
           data-testid={readOnlyTestId}

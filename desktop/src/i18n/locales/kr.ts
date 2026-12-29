@@ -1145,6 +1145,7 @@ export const kr: Record<TranslationKey, string> = {
   'workspace.reviewTabTitle': '검토',
   'workspace.terminalTabTitle': '터미널 {n}',
   'workspace.backgroundTask.header': '백그라운드 작업 출력',
+  'workspace.subagentTabTitle': 'SubAgent',
   'workspace.backgroundTask.toggleWrap': '자동 줄바꿈 전환',
   'workspace.backgroundTask.copyCommand': '명령어 복사',
   'workspace.backgroundTask.loading': '출력을 불러오는 중…',

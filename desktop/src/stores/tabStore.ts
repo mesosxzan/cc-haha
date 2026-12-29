@@ -12,6 +12,7 @@ import {
   setActiveTabProfileScope,
 } from '../lib/serverModeState'
 import { useUIStore } from './uiStore'
+import { SUBAGENT_RUN_SESSION_PREFIX, subagentRunSessionId } from '../lib/subagentRunSessions'
 
 export { getActiveTabProfileScope, setActiveTabProfileScope }
 
@@ -73,7 +74,7 @@ export const CONNECTORS_TAB_ID = '__connectors__'
 export const MARKET_TAB_ID = '__market__'
 export const TERMINAL_TAB_PREFIX = '__terminal__'
 export const WORKBENCH_TAB_PREFIX = '__workbench__'
-export const SUBAGENT_TAB_PREFIX = '__subagent__'
+export const SUBAGENT_TAB_PREFIX = SUBAGENT_RUN_SESSION_PREFIX
 export const TEAM_TAB_PREFIX = '__team__'
 export const TEAM_MEMBER_TAB_PREFIX = 'team-member:'
 
@@ -266,7 +267,7 @@ export const useTabStore = create<TabStore>((set, get) => ({
   },
 
   openSubagentTab: (sourceSessionId, toolUseId, title = 'SubAgent', taskId, returnTabId) => {
-    const tabId = `${SUBAGENT_TAB_PREFIX}${sourceSessionId}__${toolUseId}`
+    const tabId = subagentRunSessionId(sourceSessionId, toolUseId)
     const { tabs } = get()
     const existing = tabs.find((tab) => tab.sessionId === tabId)
     const tab: Tab = {

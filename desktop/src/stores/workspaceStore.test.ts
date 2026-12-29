@@ -740,6 +740,54 @@ it('deduplicates background-task tabs by taskId and updates their title', () => 
   expect(store().getSession(SESSION).layout).toBe('split')
 })
 
+it('deduplicates SubAgent tabs by source session and tool id and opens them without taking focus', () => {
+  const firstId = store().openTarget(SESSION, {
+    kind: 'subagent',
+    sourceSessionId: 'parent-1',
+    toolUseId: 'tool-1',
+    title: 'Audit auth',
+    taskId: 'task-1',
+  }, { focus: false })!
+  expect(store().getSession(SESSION).layout).toBe('split')
+  expect(store().getSession(SESSION).focus).toBeNull()
+
+  const secondId = store().openTarget(SESSION, {
+    kind: 'subagent',
+    sourceSessionId: 'parent-1',
+    toolUseId: 'tool-1',
+    title: 'Audit auth (updated)',
+    taskId: 'task-2',
+  }, { focus: false })!
+  expect(secondId).toBe(firstId)
+  expect(store().getTabs(SESSION, 'side')).toHaveLength(1)
+  expect(store().getTab(SESSION, firstId)).toMatchObject({
+    kind: 'subagent',
+    sourceSessionId: 'parent-1',
+    toolUseId: 'tool-1',
+    title: 'Audit auth (updated)',
+    taskId: 'task-2',
+  })
+  expect(store().getSession(SESSION).focus).toBeNull()
+
+  const otherSessionToolId = store().openTarget(SESSION, {
+    kind: 'subagent',
+    sourceSessionId: 'parent-2',
+    toolUseId: 'tool-1',
+    title: 'Other parent',
+  })!
+  expect(otherSessionToolId).not.toBe(firstId)
+  expect(store().getSession(SESSION).focus?.target).toBe('active-side-tab')
+  expect(
+    workspaceTabTitle(store().getTab(SESSION, firstId)!, {
+      newTab: 'New tab',
+      review: 'Review',
+      files: 'Files',
+      terminal: (n) => `Terminal ${n}`,
+      subagent: 'SubAgent',
+    }),
+  ).toBe('Audit auth (updated)')
+})
+
 it('keeps side panel hidden when opening a browser tab with reveal: false', () => {
   const tabId = store().openTarget(
     SESSION,

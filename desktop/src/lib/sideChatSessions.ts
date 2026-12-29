@@ -1,3 +1,5 @@
+import { getWorkspaceSessionIdForSubagentRun } from './subagentRunSessions'
+
 export const THEME_DIY_PARENT_SENTINEL = '__theme_diy__'
 
 // Lifetime-only identity registry. Closed side chats stay classified as
@@ -34,9 +36,12 @@ export function getSideChatWorkDir(sessionId: string) {
  * Resolve the session that owns the right-hand workspace for a chat session.
  * Side chats render inside their parent session's workspace, so files and
  * browser previews opened from a side chat must land in the parent workspace.
- * Theme DIY side chats have no parent workspace tab and keep their own ID.
+ * A SubAgent run shown in a workspace side tab likewise belongs to the
+ * workspace that hosts that tab. Theme DIY side chats have no parent workspace
+ * tab and keep their own ID.
  */
 export function resolveWorkspaceSessionId(sessionId: string): string {
   const parent = parents.get(sessionId)
-  return parent && parent !== THEME_DIY_PARENT_SENTINEL ? parent : sessionId
+  if (parent && parent !== THEME_DIY_PARENT_SENTINEL) return parent
+  return getWorkspaceSessionIdForSubagentRun(sessionId) ?? sessionId
 }

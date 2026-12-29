@@ -26,6 +26,7 @@ import { InlineImageGallery } from './InlineImageGallery'
 import { isImageGenerationToolName } from './imageGenerationTools'
 import { BrowserActivityCard } from './BrowserActivityCard'
 import { useAgentRunActivity } from './useAgentRunActivity'
+import { useOpenSubagentRun } from '@/hooks/useOpenSubagentRun'
 import { isBrowserUseToolName, toolVerb } from './toolCallPresentation'
 import { MarkdownRenderer } from '../markdown/MarkdownRenderer'
 import { Badge, type Tone } from '@/components/ui/Badge'
@@ -785,6 +786,7 @@ function AgentCallCard({
   const [modalRetryAttempt, setModalRetryAttempt] = useState(0)
   const previewScrollFade = useScrollEdgeFade<HTMLDivElement>()
   const t = useTranslation()
+  const openSubagentRun = useOpenSubagentRun()
   const workspaceSessionId = sessionId ? resolveWorkspaceSessionId(sessionId) : undefined
   const workDir = useWorkspaceContentStore((s) => (
     sessionId
@@ -883,8 +885,12 @@ function AgentCallCard({
       })
       return
     }
-    useTabStore.getState().openSubagentTab(sessionId, toolCall.toolUseId, openRunTitle)
-  }, [onOpenAgentRun, openRunTitle, sessionId, toolCall.toolUseId])
+    openSubagentRun({
+      sourceSessionId: sessionId,
+      toolUseId: toolCall.toolUseId,
+      title: openRunTitle,
+    })
+  }, [onOpenAgentRun, openRunTitle, openSubagentRun, sessionId, toolCall.toolUseId])
 
   const targetSessionId = activityTarget?.sessionId
   const targetToolUseId = activityTarget?.toolUseId

@@ -2110,7 +2110,7 @@ describe('ActiveSession task polling', () => {
     }, { timeout: 4000 })
   })
 
-  it('opens a SubAgent detail tab from the activity panel', () => {
+  it('opens a SubAgent workspace tab from the activity panel', () => {
     const sessionId = 'activity-subagent-open-session'
 
     useActivityPanelStore.getState().open(sessionId)
@@ -2187,20 +2187,19 @@ describe('ActiveSession task polling', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Open run Review workspace seams.*Completed/ }))
 
-    const tab = useTabStore.getState().tabs.find((candidate) => candidate.sessionId === '__subagent__activity-subagent-open-session__agent-tool-1')
+    const workspace = useWorkspaceStore.getState().getSession(sessionId)
+    const tab = workspace.tabs.find((candidate) => candidate.kind === 'subagent')
     expect(tab).toMatchObject({
-      sessionId: '__subagent__activity-subagent-open-session__agent-tool-1',
+      kind: 'subagent',
       title: 'Review workspace seams',
-      type: 'subagent',
-      status: 'idle',
       sourceSessionId: sessionId,
-      subagentToolUseId: 'agent-tool-1',
-      subagentTaskId: 'agent-task-1',
+      toolUseId: 'agent-tool-1',
+      taskId: 'agent-task-1',
     })
-    expect(useTabStore.getState().activeTabId).toBe('__subagent__activity-subagent-open-session__agent-tool-1')
-    expect(useActivityPanelStore.getState().openSessionId).toBe(
-      '__subagent__activity-subagent-open-session__agent-tool-1',
-    )
+    expect(workspace.layout).toBe('split')
+    expect(workspace.activeSideTabId).toBe(tab?.id)
+    expect(useTabStore.getState().tabs.some((candidate) => candidate.type === 'subagent')).toBe(false)
+    expect(useTabStore.getState().activeTabId).toBe(sessionId)
   })
 
   it('opens the full team workbench directly from the header strip', () => {

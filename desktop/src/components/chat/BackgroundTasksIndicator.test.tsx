@@ -298,60 +298,56 @@ describe('RunningSubagentsIndicator', () => {
     })
   })
 
-  it('opens a subagent tab when onOpenAgentRun is omitted and falls back to Activity when toolUseId is missing', () => {
-    const openSubagentTab = vi.fn(() => 'subagent-tab-1')
-    const originalOpenSubagentTab = useTabStore.getState().openSubagentTab
-    useTabStore.setState({ openSubagentTab })
-    try {
-      const { rerender } = render(
-        <RunningSubagentsIndicator
-          sessionId={SESSION_ID}
-          backgroundTasks={{
-            agent1: makeTask({
-              taskId: 'agent-1',
-              taskType: 'local_agent',
-              toolUseId: 'tool-agent-1',
-              description: 'CC-Haha Codebase Researcher',
-            }),
-          }}
-          messages={[]}
-        />,
-      )
+  it('opens a SubAgent workspace tab when onOpenAgentRun is omitted and falls back to Activity when toolUseId is missing', () => {
+    const { rerender } = render(
+      <RunningSubagentsIndicator
+        sessionId={SESSION_ID}
+        backgroundTasks={{
+          agent1: makeTask({
+            taskId: 'agent-1',
+            taskType: 'local_agent',
+            toolUseId: 'tool-agent-1',
+            description: 'CC-Haha Codebase Researcher',
+          }),
+        }}
+        messages={[]}
+      />,
+    )
 
-      const trigger = screen.getByTestId('running-subagents-indicator')
-      expect(trigger).toHaveTextContent('1 SubAgent running')
+    const trigger = screen.getByTestId('running-subagents-indicator')
+    expect(trigger).toHaveTextContent('1 SubAgent running')
 
-      fireEvent.click(trigger)
-      fireEvent.click(screen.getByTestId('running-subagents-popover-item-agent-1'))
-      expect(openSubagentTab).toHaveBeenCalledWith(
-        SESSION_ID,
-        'tool-agent-1',
-        'CC-Haha Codebase Researcher',
-        'agent-1',
-      )
-      expect(useActivityPanelStore.getState().isOpen('subagent-tab-1')).toBe(true)
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByTestId('running-subagents-popover-item-agent-1'))
+    expect(useWorkspaceStore.getState().getSession(SESSION_ID).tabs).toEqual([
+      expect.objectContaining({
+        kind: 'subagent',
+        sourceSessionId: SESSION_ID,
+        toolUseId: 'tool-agent-1',
+        taskId: 'agent-1',
+        title: 'CC-Haha Codebase Researcher',
+      }),
+    ])
+    expect(useTabStore.getState().tabs).toEqual([])
 
-      useActivityPanelStore.getState().close()
-      rerender(
-        <RunningSubagentsIndicator
-          sessionId={SESSION_ID}
-          backgroundTasks={{
-            agentNoTool: makeTask({
-              taskId: 'agent-no-tool',
-              taskType: 'local_agent',
-              toolUseId: undefined,
-              description: 'Detached SubAgent',
-            }),
-          }}
-          messages={[]}
-        />,
-      )
+    useActivityPanelStore.getState().close()
+    rerender(
+      <RunningSubagentsIndicator
+        sessionId={SESSION_ID}
+        backgroundTasks={{
+          agentNoTool: makeTask({
+            taskId: 'agent-no-tool',
+            taskType: 'local_agent',
+            toolUseId: undefined,
+            description: 'Detached SubAgent',
+          }),
+        }}
+        messages={[]}
+      />,
+    )
 
-      fireEvent.click(screen.getByTestId('running-subagents-indicator'))
-      fireEvent.click(screen.getByTestId('running-subagents-popover-item-agent-no-tool'))
-      expect(useActivityPanelStore.getState().isOpen(SESSION_ID)).toBe(true)
-    } finally {
-      useTabStore.setState({ openSubagentTab: originalOpenSubagentTab })
-    }
+    fireEvent.click(screen.getByTestId('running-subagents-indicator'))
+    fireEvent.click(screen.getByTestId('running-subagents-popover-item-agent-no-tool'))
+    expect(useActivityPanelStore.getState().isOpen(SESSION_ID)).toBe(true)
   })
 })
