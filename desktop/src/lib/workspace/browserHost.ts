@@ -1,4 +1,5 @@
 import { getDesktopHost } from '../desktopHost'
+import { isRemoteServerMode } from '../serverModeState'
 import { usePreviewSelectionStore } from '../../stores/previewSelectionStore'
 import { disposeWorkspaceBrowserGuest } from './browserGuests'
 import type {
@@ -32,11 +33,12 @@ const OK: WorkspaceBrowserResult = { ok: true }
 
 function host() {
   const desktop = getDesktopHost()
-  return desktop.capabilities.workspaceBrowser ? desktop.browser : null
+  return desktop.capabilities?.workspaceBrowser === true ? desktop.browser : null
 }
 
 export function isWorkspaceBrowserAvailable(): boolean {
-  return host() !== null
+  const desktop = getDesktopHost()
+  return desktop.capabilities?.workspaceBrowser === true && !isRemoteServerMode()
 }
 
 async function call(

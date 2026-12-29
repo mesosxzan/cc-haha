@@ -4,6 +4,7 @@ import {
   isAbsoluteLocalPath,
   isRootedLocalPath,
   localFileUrl,
+  previewFileTargetFromUrl,
   previewFsUrl,
   type PreviewLinkDeps,
 } from './handlePreviewLink'
@@ -240,6 +241,27 @@ describe('localFileUrl', () => {
     expect(localFileUrl('http://127.0.0.1:8787/', '/a/b.html')).toBe(
       'http://127.0.0.1:8787/local-file/a/b.html',
     )
+  })
+})
+
+describe('previewFileTargetFromUrl', () => {
+  const BASE = 'http://127.0.0.1:8787'
+  it('recovers workspace-relative and encoded paths from preview-fs URLs', () => {
+    expect(previewFileTargetFromUrl(previewFsUrl(BASE, 's1', 'out/todo.html'), BASE)).toBe('out/todo.html')
+    expect(previewFileTargetFromUrl(previewFsUrl(BASE, 's1', 'My Page/a b.html'), BASE)).toBe('My Page/a b.html')
+    expect(previewFileTargetFromUrl(previewFsUrl(BASE, 's1', '/Users/me/a b.html'), BASE)).toBe('/Users/me/a b.html')
+  })
+
+  it('recovers POSIX, Windows and home-relative paths from local-file URLs', () => {
+    expect(previewFileTargetFromUrl(localFileUrl(BASE, '/Users/x/page.html'), BASE)).toBe('/Users/x/page.html')
+    expect(previewFileTargetFromUrl(localFileUrl(BASE, 'C:\\proj\\page.html'), BASE)).toBe('C:/proj/page.html')
+    expect(previewFileTargetFromUrl(localFileUrl(BASE, '~/Desktop/page.html'), BASE)).toBe('~/Desktop/page.html')
+  })
+
+  it('ignores other origins and non-preview routes', () => {
+    expect(previewFileTargetFromUrl('https://other.example/preview-fs/s1/a.html', BASE)).toBeNull()
+    expect(previewFileTargetFromUrl(`${BASE}/api/status`, BASE)).toBeNull()
+    expect(previewFileTargetFromUrl('not a url', BASE)).toBeNull()
   })
 })
 

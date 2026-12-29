@@ -20,6 +20,7 @@ describe('tauri security config', () => {
 
     const csp = config.app?.security?.csp ?? ''
     expect(csp).toContain('img-src')
+    expect(csp).toContain('frame-src')
     expect(csp).toContain('http://127.0.0.1:*')
     expect(csp).toContain('http://localhost:*')
   })

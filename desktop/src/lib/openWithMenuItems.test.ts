@@ -1,10 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const getTargetsForPath = vi.hoisted(() => vi.fn())
+const desktopCapabilities = vi.hoisted(() => ({ workspaceBrowser: true }))
+const openPath = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 vi.mock('../stores/openTargetStore', () => ({
   useOpenTargetStore: {
     getState: () => ({ getTargetsForPath, openTarget: vi.fn(), editorTargetId: null }),
   },
+}))
+
+vi.mock('./desktopHost', () => ({
+  getDesktopHost: () => ({
+    capabilities: desktopCapabilities,
+    browser: {},
+    shell: { openPath },
+  }),
 }))
 
 vi.mock('./desktopRuntime', async (orig) => ({
@@ -24,10 +34,12 @@ const t = (key: string, vars?: Record<string, string>) => (
 describe('buildOpenWithMenuItemsForHref', () => {
   beforeEach(() => {
     getTargetsForPath.mockReset()
+    desktopCapabilities.workspaceBrowser = true
     useUIStore.setState({ toasts: [] })
   })
 
   afterEach(() => {
+    desktopCapabilities.workspaceBrowser = true
     useUIStore.setState({ toasts: [] })
   })
 
@@ -107,6 +119,29 @@ describe('buildOpenWithMenuItemsForHref', () => {
       expect(inAppItem).toBeDefined()
       inAppItem!.onSelect()
       expect(browserSpy).toHaveBeenCalledWith('s1', 'http://127.0.0.1:4321/preview-fs/s1/report.html')
+    } finally {
+      fileSpy.mockRestore()
+      browserSpy.mockRestore()
+      unregisterSideChatSession(sideChatId)
+    }
+  })
+
+  it('routes HTML in-app preview into the workspace file surface when no native browser is available', async () => {
+    desktopCapabilities.workspaceBrowser = false
+    const sideChatId = 'side-open-with-fallback'
+    registerSideChatSession(sideChatId, 's1', '/w')
+    const fileSpy = vi.spyOn(workspaceOpen, 'file').mockReturnValue('wt-1')
+    const browserSpy = vi.spyOn(workspaceOpen, 'browser').mockReturnValue('wt-2')
+    getTargetsForPath.mockResolvedValue([
+      { id: 'system-default', kind: 'system_default', label: 'System default', icon: 'system', platform: 'darwin' },
+    ])
+    try {
+      const items = await buildOpenWithMenuItemsForHref('report.html', { sessionId: sideChatId, t })
+      const inAppItem = items.find((item) => item.id === 'in-app')
+      expect(inAppItem).toBeDefined()
+      inAppItem!.onSelect()
+      expect(fileSpy).toHaveBeenCalledWith('s1', 'report.html')
+      expect(browserSpy).not.toHaveBeenCalled()
     } finally {
       fileSpy.mockRestore()
       browserSpy.mockRestore()

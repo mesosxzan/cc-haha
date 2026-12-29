@@ -342,6 +342,44 @@ describe('content states', () => {
     expect(screen.queryByTestId('code-surface')).toBeNull()
   })
 
+  it('renders an HTML file through the online preview and toggles to its source', () => {
+    seedEntry('out/todo.html', {
+      state: 'ok',
+      previewType: 'text',
+      content: '<h1>Todo</h1>',
+      language: 'html',
+      htmlPreviewToken: 'tok-1',
+      htmlPreviewEntry: 'todo.html',
+      version: 'v1',
+    })
+    renderTab('out/todo.html')
+
+    const frame = screen.getByTestId('workspace-html-preview') as HTMLIFrameElement
+    expect(frame.getAttribute('src')).toContain('/html-preview/tok-1/todo.html')
+    expect(screen.queryByTestId('code-surface')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('workspace-file-html-toggle'))
+    expect(screen.queryByTestId('workspace-html-preview')).toBeNull()
+    expect(screen.getByTestId('code-surface')).toHaveTextContent('<h1>Todo</h1>')
+
+    fireEvent.click(screen.getByTestId('workspace-file-html-toggle'))
+    expect(screen.getByTestId('workspace-html-preview')).toBeInTheDocument()
+  })
+
+  it('keeps the code view for HTML when the server did not mint a preview grant', () => {
+    seedEntry('out/todo.html', {
+      state: 'ok',
+      previewType: 'text',
+      content: '<h1>Todo</h1>',
+      language: 'html',
+    })
+    renderTab('out/todo.html')
+
+    expect(screen.getByTestId('code-surface')).toHaveTextContent('<h1>Todo</h1>')
+    expect(screen.queryByTestId('workspace-html-preview')).toBeNull()
+    expect(screen.queryByTestId('workspace-file-html-toggle')).toBeNull()
+  })
+
   it('passes the canonical workspace-relative path to MarkdownSurface when opened by absolute chat link', () => {
     seedEntry('/repo/README_ZH.md', {
       state: 'ok',

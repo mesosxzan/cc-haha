@@ -11,7 +11,7 @@ import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 import { describeFileType, isPreviewableChangedFile, type OpenWithItem } from '../../lib/openWithItems'
 import { buildOpenWithMenuItems } from '../../lib/openWithMenuItems'
 import { openWithContextForWorkspaceFile } from '../../lib/openWithContextForHref'
-import { isAbsoluteLocalPath, localFileUrl } from '../../lib/handlePreviewLink'
+import { isAbsoluteLocalPath } from '../../lib/handlePreviewLink'
 import { shouldOfferStaticHtmlPreview } from '../../lib/htmlPreviewPolicy'
 import { getServerBaseUrl } from '../../lib/desktopRuntime'
 import { useOpenTargetStore } from '../../stores/openTargetStore'
@@ -113,13 +113,14 @@ export function CurrentTurnChangeCard({
     }
     // A changed file outside the workdir (absolute displayPath — e.g. another
     // drive) has no checkpoint baseline, so a diff is meaningless. Render html in
-    // the in-app browser and everything else as a file preview (served by its
-    // absolute path). In-workdir files keep the diff view.
+    // the workspace preview and everything else as a file preview (served by its
+    // absolute path). In-workdir html files open the same online preview instead
+    // of a diff only.
     if (isAbsoluteLocalPath(fileEntry.displayPath)) {
-      if (shouldOfferStaticHtmlPreview(fileEntry.displayPath, { siblingFiles: files.map((entry) => entry.displayPath) })) {
-        workspaceOpen.browser(sessionId, localFileUrl(getServerBaseUrl(), fileEntry.apiPath), { origin })
-        return
-      }
+      workspaceOpen.file(sessionId, fileEntry.displayPath, { origin })
+      return
+    }
+    if (shouldOfferStaticHtmlPreview(fileEntry.displayPath, { siblingFiles: files.map((entry) => entry.displayPath) })) {
       workspaceOpen.file(sessionId, fileEntry.displayPath, { origin })
       return
     }

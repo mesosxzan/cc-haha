@@ -51,6 +51,7 @@ adapters/             IM 接入 —— 每个平台一个独立 sidecar，桥回
 | 子 Agent 的行为、内置 Agent、Agent Teams | [多 Agent 使用指南](./agent.md) |
 | 子 Agent 的生成路径、工具池过滤、后台任务引擎 | [多 Agent 实现原理](./agent-internals.md) |
 | Agent 主循环、系统提示词、上下文压缩 | [Agent 框架深度解析](./agent-framework.md) |
+| 从输入到结果的完整链路，提示词、工具、MCP、Skills 与子智能体的数据流 | [Agent 全链路技术手册](./agent-full-chain.md) |
 | Skill 的写法、来源优先级、触发方式 | [Skills 使用指南](./skills.md) |
 | Skill 的发现、注入、fork 执行 | [Skills 实现原理](./skills-internals.md) |
 | 记忆存在哪、什么时候写 | [记忆系统使用指南](./memory.md) |

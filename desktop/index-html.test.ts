@@ -63,6 +63,7 @@ describe('desktop index startup diagnostics', () => {
     expect(directives.get('media-src')).toEqual(["'self'", 'data:', 'blob:', 'https:', 'http:'])
     expect(directives.get('connect-src')).toEqual(["'self'", 'https:', 'wss:', 'http:', 'ws:'])
     expect(directives.get('img-src')).toEqual(["'self'", 'data:', 'blob:', 'https:', 'http:'])
+    expect(directives.get('frame-src')).toEqual(["'self'", 'http:', 'https:'])
     // Restrictive directives stay locked down.
     expect(directives.get('default-src')).toEqual(["'self'"])
     expect(directives.get('object-src')).toEqual(["'none'"])

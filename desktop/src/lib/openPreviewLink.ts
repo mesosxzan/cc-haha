@@ -1,4 +1,4 @@
-import { handlePreviewLink, isAbsoluteLocalPath, isRootedLocalPath } from './handlePreviewLink'
+import { handlePreviewLink, isAbsoluteLocalPath, isRootedLocalPath, previewFileTargetFromUrl } from './handlePreviewLink'
 import { getServerBaseUrl } from './desktopRuntime'
 import { getDesktopHost } from './desktopHost'
 import { isWithinWorkDir } from './assistantOutputTargets'
@@ -8,6 +8,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useOpenTargetStore } from '../stores/openTargetStore'
 import { DEFAULT_FILE_LINK_OPEN_MODE } from './openTargetPreferences'
 import { sessionsApi } from '../api/sessions'
+import { isWorkspaceBrowserAvailable } from './workspace/browserHost'
 import { workspaceOpen } from './workspace/openTarget'
 import {
   openLocalFileWithSystem,
@@ -95,7 +96,19 @@ export function openPreviewLink(href: PreviewLinkTarget, sessionId: string): boo
     sessionId: workspaceSessionId,
     serverBaseUrl: getServerBaseUrl(),
     fileLinkOpenMode,
-    openBrowser: (id, url) => { workspaceOpen.browser(id, url) },
+    openBrowser: (id, url) => {
+      // Server deployments (browser UI or remote desktop) have no native browser
+      // view; render generated HTML in the workspace preview surface instead of
+      // an unavailable browser tab (or a credential-less /preview-fs URL).
+      if (!isWorkspaceBrowserAvailable()) {
+        const filePath = previewFileTargetFromUrl(url, getServerBaseUrl())
+        if (filePath) {
+          workspaceOpen.file(id, filePath)
+          return
+        }
+      }
+      workspaceOpen.browser(id, url)
+    },
     openFilePreview: (id, path, reveal) => {
       const openInWorkspace = () => {
         workspaceOpen.file(id, path, {

@@ -38,6 +38,8 @@ export type WorkspaceFileEntry = {
   version?: string
   /** Video/audio only: short-lived single-file grant for HTTP byte-range streaming. */
   mediaToken?: string
+  htmlPreviewToken?: string
+  htmlPreviewEntry?: string
   language?: string
   size?: number
   truncated?: boolean
@@ -271,6 +273,8 @@ export const useWorkspaceContentStore = create<WorkspaceContentStore>((set, get)
               previewType: result.previewType ?? 'text',
               version: result.version,
               mediaToken: result.mediaToken,
+              htmlPreviewToken: result.htmlPreviewToken,
+              htmlPreviewEntry: result.htmlPreviewEntry,
               language: result.language,
               size: result.size,
               truncated: result.truncated,

@@ -98,9 +98,17 @@ function pathnameExtension(pathname: string): string {
 }
 
 function filesystemCapabilityScope(pathname: string): {
-  kind: 'preview-fs' | 'local-file'
+  kind: 'preview-fs' | 'local-file' | 'html-preview'
   root: string
 } | null {
+  if (pathname.startsWith('/html-preview/')) {
+    const tokenEnd = pathname.indexOf('/', '/html-preview/'.length)
+    if (tokenEnd < 0) return null
+    return {
+      kind: 'html-preview',
+      root: pathname.slice(0, tokenEnd + 1),
+    }
+  }
   if (pathname.startsWith('/preview-fs/')) {
     const sessionEnd = pathname.indexOf('/', '/preview-fs/'.length)
     if (sessionEnd < 0) return null
@@ -310,7 +318,8 @@ function isLocalTrustedRequest(
 
 function isFilesystemCapabilityPath(pathname: string): boolean {
   return pathname.startsWith('/local-file/') ||
-    pathname.startsWith('/preview-fs/')
+    pathname.startsWith('/preview-fs/') ||
+    pathname.startsWith('/html-preview/')
 }
 
 export function classifyH5Request(

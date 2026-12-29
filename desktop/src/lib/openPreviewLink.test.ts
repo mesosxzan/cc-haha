@@ -31,8 +31,11 @@ vi.mock('../stores/uiStore', () => ({
   useUIStore: { getState: () => ({ addToast }) },
 }))
 
+const desktopCapabilities = vi.hoisted(() => ({ workspaceBrowser: true }))
 vi.mock('./desktopHost', () => ({
   getDesktopHost: () => ({
+    capabilities: desktopCapabilities,
+    browser: {},
     shell: {
       open: shellOpenExternal,
       openPath,
@@ -76,6 +79,7 @@ import { resetWorkspaceFileStatsForTests, statWorkspacePaths } from './workspace
 
 beforeEach(() => {
   resetWorkspaceFileStatsForTests()
+  desktopCapabilities.workspaceBrowser = true
   useOpenTargetStore.setState({ fileLinkOpenMode: 'workspace' })
   useSessionStore.setState({ sessions: [] })
   getWorkspaceFile.mockReset().mockRejectedValue(new Error('403 Path is outside workspace'))
@@ -412,6 +416,13 @@ describe('openPreviewLink respecting fileLinkOpenMode preference', () => {
     }
     expect(openPath).not.toHaveBeenCalled()
     expect(showItemInFolder).not.toHaveBeenCalled()
+  })
+
+  it('opens workspace HTML in the file preview surface when the in-app browser is unavailable', () => {
+    desktopCapabilities.workspaceBrowser = false
+    expect(openPreviewLink('report.html', 's1')).toBe(true)
+    expect(workspaceOpen.file).toHaveBeenCalledWith('s1', 'report.html')
+    expect(workspaceOpen.browser).not.toHaveBeenCalled()
   })
 
   it('falls back to sessionStore workDir when workspace status has not loaded yet', async () => {

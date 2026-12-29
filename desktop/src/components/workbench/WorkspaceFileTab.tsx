@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Binary, ChevronDown, ChevronRight, CircleAlert, Database, ExternalLink, FolderClosed, FolderOpen, PanelLeftClose, PanelLeftOpen, SearchX } from 'lucide-react'
+import { Binary, ChevronDown, ChevronRight, CircleAlert, Code2, Database, ExternalLink, Eye, FolderClosed, FolderOpen, PanelLeftClose, PanelLeftOpen, SearchX } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { TargetIcon } from '@/components/composite/TargetIcon'
 import { useWorkspaceFileOpenTargets } from '@/components/workspace/workspaceFileOpenTargets'
@@ -9,6 +9,7 @@ import { AudioPreview } from '../workspace/surfaces/AudioPreview'
 import { CodeSurface } from '../workspace/surfaces/CodeSurface'
 import { DocumentSurface } from '../workspace/surfaces/document/DocumentSurface'
 import { isDocumentPreviewType } from '../workspace/surfaces/document/documentViewers'
+import { HtmlPreview } from '../workspace/surfaces/HtmlPreview'
 import { ImagePreview } from '../workspace/surfaces/ImagePreview'
 import { MarkdownSurface } from '../workspace/surfaces/MarkdownSurface'
 import { OpenInSystemButton } from '../workspace/surfaces/OpenInSystemButton'
@@ -23,6 +24,7 @@ import { useWorkspaceContentStore, type WorkspaceFileView } from '../../stores/w
 import { useWorkspaceChatContextStore } from '../../stores/workspaceChatContextStore'
 import { workspaceOpen } from '../../lib/workspace/openTarget'
 import { isRootedLocalPath } from '../../lib/handlePreviewLink'
+import { isHtmlFilePath } from '../../lib/htmlPreviewPolicy'
 import { resolveAbsoluteOpenPath } from '../../lib/systemFileOpen'
 import { basenameOf, type WorkspaceFileTab as WorkspaceFileTabModel } from '../../lib/workspace/types'
 
@@ -60,6 +62,7 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
     state.setTreeView(sessionId, { open: nextOpen })
   }, [sessionId])
   const [openWithOpen, setOpenWithOpen] = useState(false)
+  const [htmlPreviewVisible, setHtmlPreviewVisible] = useState(true)
   const openWithRef = useRef<HTMLDivElement>(null)
   const openWithTriggerRef = useRef<HTMLButtonElement>(null)
   const openWithMenuId = useId()
@@ -189,6 +192,13 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
   const breadcrumbSegments = projectSegment ? [projectSegment, ...segments] : segments
   const absolutePath = resolveAbsoluteOpenPath(path, workDir ?? undefined)
   const fileOpen = useWorkspaceFileOpenTargets(path ? absolutePath : null)
+  const htmlPreviewToken = path && isHtmlFilePath(path) && entry?.state === 'ok'
+    ? entry.htmlPreviewToken
+    : undefined
+
+  useEffect(() => {
+    setHtmlPreviewVisible(true)
+  }, [viewKey])
   // Every state below that cannot show the file offers the way out that always
   // works. It needs a real absolute path: until the workdir is known a relative
   // one would have the OS open nothing.
@@ -247,6 +257,19 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
                 if (previewVisible) setTreeOpen(true)
               }}
             />
+            {htmlPreviewToken ? (
+              <IconButton
+                icon={htmlPreviewVisible
+                  ? <Code2 size={14} strokeWidth={1.75} />
+                  : <Eye size={14} strokeWidth={1.75} />}
+                label={t(htmlPreviewVisible ? 'workspace.files.showSource' : 'workspace.files.showHtmlPreview')}
+                size="sm"
+                tone="muted"
+                pressed={htmlPreviewVisible}
+                data-testid="workspace-file-html-toggle"
+                onClick={() => setHtmlPreviewVisible((visible) => !visible)}
+              />
+            ) : null}
             <span className="v6c-raised relative ml-1 flex h-7 shrink-0 items-stretch rounded-[var(--radius-control)] border border-[var(--color-border)]">
               <button
                 type="button"
@@ -319,6 +342,13 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
             <PanelMessage icon={Binary} message={t('workspace.previewState.binary')} action={systemAction} />
           ) : entry.state === 'error' ? (
             <PanelMessage icon={CircleAlert} tone="error" message={entry.error || t('workspace.loadError')} action={systemAction} />
+          ) : htmlPreviewToken && htmlPreviewVisible ? (
+            <HtmlPreview
+              path={path}
+              token={htmlPreviewToken}
+              entry={entry.htmlPreviewEntry}
+              version={entry.version}
+            />
           ) : entry.previewType === 'image' ? (
             <ImagePreview
               sessionId={sessionId}

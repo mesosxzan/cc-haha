@@ -478,6 +478,9 @@ export type WorkspaceReadFileResult = {
   version?: string
   /** Video/audio only: short-lived single-file grant for HTTP byte-range streaming. */
   mediaToken?: string
+  /** HTML only: short-lived grant for the sandboxed `/html-preview/<token>/…` route. */
+  htmlPreviewToken?: string
+  htmlPreviewEntry?: string
   error?: string
 }
 
@@ -600,7 +603,7 @@ const WORKSPACE_RAW_TIMEOUT_MS = 10 * 60_000
 
 function buildWorkspacePath(
   sessionId: string,
-  resource: 'status' | 'tree' | 'file' | 'diff' | 'raw',
+  resource: 'status' | 'tree' | 'file' | 'diff' | 'raw' | 'download',
   workspacePath?: string,
 ) {
   const query = new URLSearchParams()
@@ -982,6 +985,15 @@ export const sessionsApi = {
       signal,
       timeout: WORKSPACE_RAW_TIMEOUT_MS,
     })
+  },
+
+  /**
+   * Download one workspace file as an attachment through the authenticated API.
+   * Used by the desktop/web file actions so a server deployment can save files
+   * without depending on the desktop shell or a direct preview URL.
+   */
+  getWorkspaceDownload(sessionId: string, workspacePath: string, signal?: AbortSignal) {
+    return apiGetBlob(buildWorkspacePath(sessionId, 'download', workspacePath), { signal })
   },
 
   getWorkspaceDiff(sessionId: string, workspacePath: string) {

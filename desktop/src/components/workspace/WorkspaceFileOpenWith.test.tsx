@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom'
-import { render, fireEvent } from '@testing-library/react'
+import { render, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { browserHost } from '../../lib/desktopHost/browserHost'
 import type { OpenTarget } from '@/api/openTargets'
@@ -10,6 +10,14 @@ const shellOpen = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const hostOpenPath = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 const browserOpen = vi.hoisted(() => vi.fn())
 const openPreview = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const getWorkspaceDownload = vi.hoisted(() => vi.fn())
+const getWorkspaceFile = vi.hoisted(() => vi.fn())
+const downloadBlobFile = vi.hoisted(() => vi.fn())
+
+vi.mock('../../api/sessions', () => ({
+  sessionsApi: { getWorkspaceDownload, getWorkspaceFile },
+}))
+vi.mock('../../lib/downloadBlob', () => ({ downloadBlobFile }))
 
 const openTargetState = vi.hoisted(() => ({
   targets: [
@@ -64,6 +72,7 @@ describe('WorkspaceFileOpenWith', () => {
       capabilities: {
         ...browserHost.capabilities,
         shell: true,
+        workspaceBrowser: true,
       },
       shell: {
         ...browserHost.shell,
@@ -217,6 +226,49 @@ describe('WorkspaceFileOpenWith', () => {
     expect(queryByRole('menuitem', { name: 'openWith.copyFileContent' })).toBeNull()
     expect(queryByRole('menuitem', { name: 'openWith.workspacePreview' })).toBeNull()
     expect(queryByRole('menuitem', { name: 'openWith.inAppBrowser' })).toBeNull()
+    expect(queryByRole('menuitem', { name: 'openWith.download' })).toBeNull()
     expect(getByRole('menuitem', { name: 'openWith.copyPath' })).toBeInTheDocument()
+  })
+
+  it('downloads a file through the authenticated workspace route', async () => {
+    getWorkspaceDownload.mockResolvedValueOnce(new Blob(['report']))
+    const { getByRole } = render(
+      <WorkspaceFileOpenWith
+        absolutePath="/w/docs/report.pdf"
+        sessionId="s1"
+        workspacePath="docs/report.pdf"
+        targets={[]}
+      />,
+    )
+
+    fireEvent.click(getByRole('menuitem', { name: 'openWith.download' }))
+
+    await waitFor(() => expect(getWorkspaceDownload).toHaveBeenCalledWith('s1', 'docs/report.pdf'))
+    expect(downloadBlobFile).toHaveBeenCalledWith(expect.any(Blob), 'report.pdf')
+  })
+
+  it('opens HTML in the workspace preview when no native browser view is available', () => {
+    window.desktopHost = {
+      ...window.desktopHost!,
+      capabilities: {
+        ...window.desktopHost!.capabilities,
+        workspaceBrowser: false,
+      },
+    }
+    const { getAllByRole } = render(
+      <WorkspaceFileOpenWith
+        absolutePath="/w/todo.html"
+        sessionId="s1"
+        workspacePath="todo.html"
+        targets={[]}
+      />,
+    )
+
+    const inAppItem = getAllByRole('menuitem').find((el) => el.textContent === 'openWith.inAppBrowser')
+    if (!inAppItem) throw new Error('In-app browser menu item not found')
+    fireEvent.click(inAppItem)
+
+    expect(openPreview).toHaveBeenCalledWith('s1', 'todo.html')
+    expect(browserOpen).not.toHaveBeenCalled()
   })
 })

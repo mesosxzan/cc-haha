@@ -382,6 +382,7 @@ describe('Electron preview security boundary', () => {
     const baseline = buildMainRendererCsp([])
     expect(baseline).toContain("connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*")
     expect(baseline).toContain("media-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*")
+    expect(baseline).toContain("frame-src 'self' http://127.0.0.1:* http://localhost:*")
     expect(baseline).not.toMatch(/connect-src[^;]*\shttp:(?:\s|;|$)/)
     expect(baseline).not.toMatch(/connect-src[^;]*\sws:(?:\s|;|$)/)
     expect(baseline).not.toContain('connect-src *')

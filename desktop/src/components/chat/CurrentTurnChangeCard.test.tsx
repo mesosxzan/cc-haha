@@ -101,7 +101,6 @@ vi.mock('../../i18n', () => ({
 // Import after mocks
 // ──────────────────────────────────────────────────────────────────────────────
 import { CurrentTurnChangeCard } from './CurrentTurnChangeCard'
-import { localFileUrl } from '../../lib/handlePreviewLink'
 import type { SessionTurnCheckpoint } from '../../api/sessions'
 import { en } from '../../i18n/locales/en'
 import { zh } from '../../i18n/locales/zh'
@@ -383,14 +382,23 @@ describe('CurrentTurnChangeCard – row opens the workspace diff', () => {
     expect(openPreviewSpy).toHaveBeenCalledWith('s1', 'README.md', 'diff', expect.objectContaining({ sourceTurnKey: 'msg-1' }))
   })
 
-  it('clicking an outside-workspace html changed file opens the in-app browser via local-file', () => {
+  it('clicking an outside-workspace html changed file opens the online HTML preview', () => {
     // The file lives outside the workdir (absolute displayPath) — no diff baseline,
-    // so html renders directly in the in-app browser via the /local-file route.
+    // so html opens the workspace preview surface with its online renderer.
     renderExpandedCard(['/other/place/todo.html'])
     const row = screen.getByRole('button', { name: /turnChangesOpenInWorkspaceAria/ })
     fireEvent.click(row)
-    expect(browserOpenSpy).toHaveBeenCalledWith('s1', localFileUrl('http://127.0.0.1:4321', '/other/place/todo.html'))
-    expect(openPreviewSpy).not.toHaveBeenCalled()
+    expect(openPreviewSpy).toHaveBeenCalledWith('s1', '/other/place/todo.html', 'file', expect.objectContaining({ sourceTurnKey: 'msg-1' }))
+    expect(browserOpenSpy).not.toHaveBeenCalled()
+  })
+
+  it('clicking an in-workspace html changed file opens the online HTML preview instead of a diff', () => {
+    renderExpandedCard(['/w/proj/todo.html'])
+    const row = screen.getByRole('button', { name: /turnChangesOpenInWorkspaceAria/ })
+    fireEvent.click(row)
+    expect(openPreviewSpy).toHaveBeenCalledWith('s1', 'todo.html', 'file', expect.objectContaining({ sourceTurnKey: 'msg-1' }))
+    expect(reviewOpenSpy).not.toHaveBeenCalled()
+    expect(browserOpenSpy).not.toHaveBeenCalled()
   })
 
   it('clicking an outside-workspace non-html changed file opens a file preview (not a diff)', () => {

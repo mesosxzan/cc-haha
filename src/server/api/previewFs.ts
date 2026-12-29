@@ -9,6 +9,7 @@ import { canonicalizeExistingFilesystemPath } from '../services/filesystemPathSe
 const CONTENT_TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   htm: 'text/html; charset=utf-8',
+  xhtml: 'text/html; charset=utf-8',
   css: 'text/css; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8',
@@ -174,7 +175,36 @@ export async function handlePreviewFs(
   const workDir = await resolveWorkDir(sessionId)
   if (!workDir) return new Response('no workdir', { status: 404 })
 
-  const root = path.resolve(normalizeDriveRootPathForPlatform(workDir))
+  return servePreviewPathFromRoot(workDir, relRaw, url.pathname, reqHeaders, options)
+}
+
+export type PreviewPathServeOptions = {
+  requiredCanonicalPath?: string
+  /** CSP applied to HTML documents served through this path. */
+  htmlCsp?: string
+  /** Extra response headers (CORS, cache, …) applied to every served asset. */
+  extraHeaders?: Record<string, string>
+  /** Inject an in-memory storage polyfill before the document's own scripts run. */
+  injectSandboxStorage?: boolean
+  /** When present, only files with one of these lowercase extensions are served. */
+  allowedExtensions?: ReadonlySet<string>
+}
+
+/**
+ * Serve `relRaw` from an already-authorized root directory.
+ *
+ * The root is treated as a boundary for both the raw path and its canonical
+ * (symlink-resolved) target, mirroring `/preview-fs`, so a grant minted for one
+ * preview can never reach a sibling directory or an escaping symlink.
+ */
+export async function servePreviewPathFromRoot(
+  rootInput: string,
+  relRaw: string,
+  requestPathname: string,
+  reqHeaders?: Headers,
+  options?: PreviewPathServeOptions,
+): Promise<Response> {
+  const root = path.resolve(normalizeDriveRootPathForPlatform(rootInput))
   const target = path.resolve(root, relRaw)
   if (!isSameOrInsidePathForPlatform(target, root)) {
     return new Response('forbidden', { status: 403 })
@@ -193,8 +223,14 @@ export async function handlePreviewFs(
   if (options?.requiredCanonicalPath && canonicalTarget !== options.requiredCanonicalPath) {
     return new Response('forbidden', { status: 403 })
   }
+  if (options?.allowedExtensions) {
+    const extension = path.extname(canonicalTarget).slice(1).toLowerCase()
+    if (!options.allowedExtensions.has(extension)) {
+      return new Response('forbidden', { status: 403 })
+    }
+  }
 
-  return servePreviewFsFile(canonicalTarget, url.pathname, reqHeaders)
+  return servePreviewFsFile(canonicalTarget, requestPathname, reqHeaders, options)
 }
 
 function previewHtmlBasePath(pathname: string): string {
@@ -211,7 +247,18 @@ function escapeHtmlAttribute(value: string): string {
     .replace(/>/g, '&gt;')
 }
 
-export function rewritePreviewHtml(content: string, basePath: string): string {
+/**
+ * Opaque-origin iframes deny storage access, which aborts ordinary generated
+ * pages that touch `localStorage` on startup. Swap in a page-lifetime memory
+ * store so those pages still run; the real app storage is never reachable.
+ */
+const SANDBOX_STORAGE_SHIM = `<script>(function(){function memoryStorage(){var data=Object.create(null);var storage={getItem:function(key){key=String(key);return key in data?data[key]:null},setItem:function(key,value){data[String(key)]=String(value)},removeItem:function(key){delete data[String(key)]},clear:function(){data=Object.create(null)},key:function(index){var keys=Object.keys(data);return index>=0&&index<keys.length?keys[index]:null}};Object.defineProperty(storage,"length",{get:function(){return Object.keys(data).length}});return storage}function install(name){try{window[name].getItem("__cc_haha_preview_probe__");return}catch(_){}try{Object.defineProperty(window,name,{configurable:true,value:memoryStorage()})}catch(_){}}install("localStorage");install("sessionStorage")})()</script>`
+
+export function rewritePreviewHtml(
+  content: string,
+  basePath: string,
+  options?: { injectSandboxStorage?: boolean },
+): string {
   const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`
   const rewrittenRootAssets = content.replace(
     ROOT_RELATIVE_HTML_ATTR_RE,
@@ -219,29 +266,41 @@ export function rewritePreviewHtml(content: string, basePath: string): string {
       `${attr}=${quote}${normalizedBase}${value}${quote}`,
   )
 
-  if (/<base\b/i.test(rewrittenRootAssets)) {
-    return rewrittenRootAssets
+  const hasHead = /<head\b[^>]*>/i.test(rewrittenRootAssets)
+  const injections: string[] = []
+  if (options?.injectSandboxStorage) injections.push(SANDBOX_STORAGE_SHIM)
+  if (hasHead && !/<base\b/i.test(rewrittenRootAssets)) {
+    injections.push(`<base href="${escapeHtmlAttribute(normalizedBase)}">`)
   }
+  if (injections.length === 0) return rewrittenRootAssets
 
-  return rewrittenRootAssets.replace(
-    /<head\b[^>]*>/i,
-    (head) => `${head}<base href="${escapeHtmlAttribute(normalizedBase)}">`,
-  )
+  const injection = injections.join('')
+  if (hasHead) {
+    return rewrittenRootAssets.replace(
+      /<head\b[^>]*>/i,
+      (head) => `${head}${injection}`,
+    )
+  }
+  return `${injection}${rewrittenRootAssets}`
 }
 
 async function servePreviewFsFile(
   target: string,
   requestPathname: string,
   reqHeaders?: Headers,
+  options?: PreviewPathServeOptions,
 ): Promise<Response> {
   const ext = path.extname(target).toLowerCase()
-  const isHtml = ext === '.html' || ext === '.htm'
+  const isHtml = ext === '.html' || ext === '.htm' || ext === '.xhtml'
+  const extraHeaders = options?.extraHeaders ?? {}
   if (!isHtml) {
-    return serveFileWithRange(target, reqHeaders)
+    return serveFileWithRange(target, reqHeaders, extraHeaders)
   }
+  const htmlCsp = options?.htmlCsp ?? PREVIEW_HTML_CSP
   if (reqHeaders?.has('range')) {
     return serveFileWithRange(target, reqHeaders, {
-      'Content-Security-Policy': PREVIEW_HTML_CSP,
+      'Content-Security-Policy': htmlCsp,
+      ...extraHeaders,
     })
   }
 
@@ -257,7 +316,9 @@ async function servePreviewFsFile(
   }
 
   const content = await fs.promises.readFile(target, 'utf8')
-  const transformed = rewritePreviewHtml(content, previewHtmlBasePath(requestPathname))
+  const transformed = rewritePreviewHtml(content, previewHtmlBasePath(requestPathname), {
+    injectSandboxStorage: options?.injectSandboxStorage,
+  })
   const transformedBytes = Buffer.byteLength(transformed)
   if (transformedBytes > MAX_TRANSFORMED_HTML_BYTES) {
     return new Response('too large', { status: 413 })
@@ -269,7 +330,8 @@ async function servePreviewFsFile(
       'Content-Type': contentTypeForPath(target),
       'Content-Length': String(transformedBytes),
       'Cache-Control': 'no-cache',
-      'Content-Security-Policy': PREVIEW_HTML_CSP,
+      'Content-Security-Policy': htmlCsp,
+      ...extraHeaders,
     },
   })
 }
@@ -290,7 +352,7 @@ export async function serveFileWithRange(
   extraHeaders: Record<string, string> = {},
 ): Promise<Response> {
   const responseHeaders = (
-    ['.html', '.htm'].includes(path.extname(target).toLowerCase())
+    ['.html', '.htm', '.xhtml'].includes(path.extname(target).toLowerCase())
       ? { 'Content-Security-Policy': PREVIEW_HTML_CSP, ...extraHeaders }
       : extraHeaders
   )

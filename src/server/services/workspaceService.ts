@@ -31,6 +31,7 @@ import {
   type WorkspaceDocumentPreviewType,
 } from './workspaceDocumentPreview.js'
 import { issueWorkspaceMediaGrant } from './workspaceMediaGrant.js'
+import { issueWorkspacePreviewGrant } from './workspacePreviewGrant.js'
 
 const MAX_PREVIEW_BYTES = 1024 * 1024
 const MAX_IMAGE_PREVIEW_BYTES = 20 * 1024 * 1024
@@ -225,6 +226,13 @@ export type WorkspaceReadFileResult = {
   version?: string
   /** Video/audio only: short-lived single-file grant for HTTP byte-range streaming. */
   mediaToken?: string
+  /**
+   * HTML only: short-lived grant for the sandboxed `/html-preview/<token>/…`
+   * route. The entry name is relative to the granted directory so the client
+   * does not have to recompute the canonical filename.
+   */
+  htmlPreviewToken?: string
+  htmlPreviewEntry?: string
   error?: string
 }
 
@@ -786,6 +794,7 @@ export class WorkspaceService {
       }
     }
 
+    const htmlPreviewable = /\.(?:html?|xhtml)$/i.test(resolvedPath.absolutePath)
     return {
       state: 'ok',
       path: resolvedPath.relativePath,
@@ -795,6 +804,15 @@ export class WorkspaceService {
       size: stat.stat.size,
       truncated: content.length < stat.stat.size,
       readBytes: content.length,
+      ...(htmlPreviewable
+        ? {
+            htmlPreviewToken: issueWorkspacePreviewGrant({
+              sessionId,
+              canonicalRoot: path.dirname(resolvedPath.canonicalTargetPath),
+            }),
+            htmlPreviewEntry: path.basename(resolvedPath.canonicalTargetPath),
+          }
+        : {}),
     }
   }
 

@@ -643,7 +643,7 @@ export class PublicAccessServer {
         }
         return json({ error: 'Not found' }, 404)
       }
-      const protectedPath = ['api', 'ws', 'sdk', 'proxy', 'local-file', 'preview-fs'].includes(url.pathname.split('/').filter(Boolean)[0] ?? '')
+      const protectedPath = ['api', 'ws', 'sdk', 'proxy', 'local-file', 'preview-fs', 'html-preview'].includes(url.pathname.split('/').filter(Boolean)[0] ?? '')
       if (protectedPath) {
         const device = this.deviceFor(request)
         if (!device) return json({ error: 'Device pairing required' }, 401)

@@ -52,7 +52,7 @@ export function isPreviewableChangedFile(path: string): boolean {
 
 // ─── Open-with items ──────────────────────────────────────────────────────────
 
-export type OpenWithIcon = 'in-app-browser' | 'system' | 'application' | 'ide' | 'file-manager' | 'preview' | 'copy'
+export type OpenWithIcon = 'in-app-browser' | 'system' | 'application' | 'ide' | 'file-manager' | 'preview' | 'copy' | 'download'
 
 export type OpenWithItem = {
   id: string
@@ -72,6 +72,8 @@ export type OpenWithDeps = {
   /** Omit to leave the copy entries out (a URL context has nothing to copy). */
   copyPath?: (absolutePath: string) => void
   copyFileContent?: (path: string) => void
+  /** Save the file as an attachment through the authenticated API. */
+  downloadFile?: (path: string) => void
   /**
    * Which editor gets the single top-level slot. Falls back to the first one
    * detected — the point is that the slot is predictable, so it must not be
@@ -187,9 +189,19 @@ export function buildOpenWithItems(ctx: OpenWithContext, targets: OpenTarget[], 
   }
   pushGroup(items, openWith)
 
-  // Copy entries sit between "open in…" and "reveal in…", matching the order the
-  // platform file managers use.
+  // Download/copy entries sit between "open in…" and "reveal in…", matching the
+  // order the platform file managers use.
   const clipboard: OpenWithItem[] = []
+  if (deps.downloadFile) {
+    const downloadFile = deps.downloadFile
+    const downloadPath = ctx.relPath ?? ctx.absolutePath
+    clipboard.push({
+      id: 'download',
+      label: deps.t('openWith.download'),
+      icon: 'download',
+      onSelect: () => downloadFile(downloadPath),
+    })
+  }
   if (deps.copyPath) {
     const copyPath = deps.copyPath
     clipboard.push({ id: 'copy-path', label: deps.t('openWith.copyPath'), icon: 'copy', onSelect: () => copyPath(ctx.absolutePath) })

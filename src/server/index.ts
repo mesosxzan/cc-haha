@@ -34,7 +34,9 @@ import { handleHahaOAuthCallback } from './api/haha-oauth.js'
 import { handleHahaOpenAIOAuthCallback } from './api/haha-openai-oauth.js'
 import { handlePreviewFs } from './api/previewFs.js'
 import { handleLocalFile } from './api/localFile.js'
+import { handleHtmlPreview, htmlPreviewGrantToken, HTML_PREVIEW_PREFIX } from './api/htmlPreview.js'
 import { lookupWorkspaceMediaGrant } from './services/workspaceMediaGrant.js'
+import { lookupWorkspacePreviewGrant } from './services/workspacePreviewGrant.js'
 import { sessionService } from './services/sessionService.js'
 import { localIndexCoordinator } from './services/localIndex/coordinator.js'
 import { searchContentCoordinator } from './services/localIndex/searchContentCoordinator.js'
@@ -902,9 +904,17 @@ export function startServer(port = PORT, host = HOST) {
             serverPairingService.hasActivePairing() ||
             await new ServerAdminAuthService().hasConfiguredAuth()
           )
+        // A sandboxed preview iframe sends no credentials and has an opaque
+        // origin (`Origin: null`). Authorize its grant-protected path before CORS
+        // rejects that null origin, and let its CORS-mode assets (module scripts,
+        // fonts) through with the per-response header the handler sets.
+        const htmlPreviewGrant =
+          (req.method === 'GET' || req.method === 'HEAD')
+            ? lookupWorkspacePreviewGrant(htmlPreviewGrantToken(url.pathname))
+            : null
         const cors = await resolveCors(origin, url.origin, {
           h5Enabled: h5Settings.enabled && !remoteDesktopAuthorized && !isRemoteDesktopPreflight,
-          allowNullOrigin: remoteDesktopAuthorized || isRemoteDesktopPreflight || localAccessAuthorized,
+          allowNullOrigin: remoteDesktopAuthorized || isRemoteDesktopPreflight || localAccessAuthorized || Boolean(htmlPreviewGrant),
           isOriginAllowed: async (candidateOrigin) =>
             candidateOrigin === h5PublicOrigin ||
             await h5AccessService.isOriginAllowed(candidateOrigin),
@@ -930,13 +940,14 @@ export function startServer(port = PORT, host = HOST) {
                 : null
             : null
 
-        const authRequired = !workspaceMediaGrant && shouldRequireH5Token({
+        const grantedFilesystemRequest = Boolean(workspaceMediaGrant || htmlPreviewGrant)
+        const authRequired = !grantedFilesystemRequest && shouldRequireH5Token({
           request: req,
           url,
           h5Enabled: h5Settings.enabled,
           context: h5RequestContext,
         })
-        const h5AccessDisabledBlocked = !isRemoteDesktopPreflight && !workspaceMediaGrant && shouldBlockDisabledH5Access({
+        const h5AccessDisabledBlocked = !isRemoteDesktopPreflight && !grantedFilesystemRequest && shouldBlockDisabledH5Access({
           request: req,
           url,
           h5Enabled: h5Settings.enabled,
@@ -1154,6 +1165,17 @@ export function startServer(port = PORT, host = HOST) {
           url.pathname === '/callback/openai'
         ) {
           return handleHahaOpenAIOAuthCallback(url)
+        }
+
+        // Grant-protected HTML preview — a sandboxed iframe cannot carry the
+        // bearer header, so the short-lived grant in the path authorizes the
+        // entry document and every relative asset under its directory.
+        if (url.pathname.startsWith(HTML_PREVIEW_PREFIX)) {
+          if (!htmlPreviewGrant && cors.rejected) {
+            return corsRejectedResponse(cors)
+          }
+          const response = await handleHtmlPreview(url, htmlPreviewGrant, req.headers)
+          return withCors(response, cors)
         }
 
         // Preview filesystem — serve sandboxed workspace files for a session.

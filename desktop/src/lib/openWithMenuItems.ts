@@ -7,13 +7,16 @@ import {
 import { openWithContextForHref } from './openWithContextForHref'
 import { getServerBaseUrl } from './desktopRuntime'
 import { getDesktopHost } from './desktopHost'
+import { previewFileTargetFromUrl } from './handlePreviewLink'
 import { copyTextToClipboard } from './clipboard'
 import { sessionsApi } from '../api/sessions'
 import type { OpenTarget } from '../stores/openTargetStore'
+import { isWorkspaceBrowserAvailable } from './workspace/browserHost'
 import { workspaceOpen } from './workspace/openTarget'
 import { useOpenTargetStore } from '../stores/openTargetStore'
 import { reportOpenFailure } from './systemFileOpen'
 import { getSideChatWorkDir, resolveWorkspaceSessionId } from './sideChatSessions'
+import { downloadWorkspaceFile } from './workspace/downloadWorkspaceFile'
 import type { PreviewLinkTarget } from './previewLinkRouter'
 
 type Translate = (key: string, vars?: Record<string, string>) => string
@@ -47,7 +50,16 @@ export function openWithMenuDeps(
 ): OpenWithDeps {
   const workspaceSessionId = resolveWorkspaceSessionId(sessionId)
   return {
-    openInAppBrowser: (url) => { workspaceOpen.browser(workspaceSessionId, url) },
+    openInAppBrowser: (url) => {
+      if (!isWorkspaceBrowserAvailable()) {
+        const filePath = previewFileTargetFromUrl(url, getServerBaseUrl())
+        if (filePath) {
+          workspaceOpen.file(workspaceSessionId, filePath)
+          return
+        }
+      }
+      workspaceOpen.browser(workspaceSessionId, url)
+    },
     openSystem: (target) => {
       void getDesktopHost().shell.openPath(target).catch(() => window.open(target, '_blank'))
     },
@@ -81,6 +93,13 @@ export function openWithMenuDeps(
               await copyTextToClipboard(result.content)
             })().catch(() => {})
           },
+          ...(sessionId
+            ? {
+                downloadFile: (path: string) => {
+                  void downloadWorkspaceFile(workspaceSessionId, path)
+                },
+              }
+            : {}),
         }
       : {}),
     t,

@@ -723,6 +723,7 @@ export function buildMainRendererCsp(
     `connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*${extraConnectSuffix}`,
     "worker-src 'self' blob:",
     `media-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*${extraHttp}`,
+    `frame-src 'self' http://127.0.0.1:* http://localhost:*${extraHttp}`,
     "object-src 'none'",
     "base-uri 'self'",
   ].join('; ')

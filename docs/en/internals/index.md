@@ -51,6 +51,7 @@ Every tool registers in one registry, grouped by capability: files, shell, syste
 | Subagent behavior, built-in agents, Agent Teams | [Multi-agent usage guide](./agent.md) |
 | Spawn paths, tool pool filtering, the background task engine | [Multi-agent internals](./agent-internals.md) |
 | The agent loop, system prompts, context compression | [Agent framework deep dive](./agent-framework.md) |
+| End-to-end flow from input to result — prompts, tools, MCP, skills, and subagent data flows | [Agent full-chain manual](./agent-full-chain.md) |
 | Writing skills, source precedence, activation | [Skills usage guide](./skills.md) |
 | Skill discovery, injection, fork execution | [Skills internals](./skills-internals.md) |
 | Where memories live and when they are written | [Memory system usage guide](./memory.md) |

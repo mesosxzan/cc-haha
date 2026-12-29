@@ -83,6 +83,61 @@ export function filesystemImageUrl(base: string, filePath: string): string {
   return `${base.replace(/\/$/, '')}/api/filesystem/file?path=${encodeURIComponent(filePath)}`
 }
 
+function decodeUrlPathSegments(value: string): string {
+  return value
+    .split('/')
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment)
+      } catch {
+        return segment
+      }
+    })
+    .join('/')
+}
+
+/**
+ * Recover the workspace file path behind a `/preview-fs` or `/local-file` URL
+ * this client built. Server deployments cannot host a native browser view, so
+ * HTML links open the file preview surface instead; it still needs the path the
+ * URL encoded.
+ */
+export function previewFileTargetFromUrl(url: string, serverBaseUrl: string): string | null {
+  let target: URL
+  let base: URL
+  try {
+    target = new URL(url)
+    base = new URL(serverBaseUrl)
+  } catch {
+    return null
+  }
+  if (target.origin !== base.origin) return null
+
+  if (target.pathname.startsWith('/preview-fs/')) {
+    const rest = target.pathname.slice('/preview-fs/'.length)
+    const slash = rest.indexOf('/')
+    if (slash <= 0) return null
+    const filePath = decodeUrlPathSegments(rest.slice(slash + 1))
+    return filePath || null
+  }
+
+  if (target.pathname.startsWith('/local-file/')) {
+    const decoded = decodeUrlPathSegments(target.pathname.slice('/local-file/'.length))
+    if (!decoded) return null
+    if (
+      /^[a-zA-Z]:[\\/]/.test(decoded)
+      || decoded === '~'
+      || decoded.startsWith('~/')
+      || decoded.startsWith('~\\')
+    ) {
+      return decoded
+    }
+    return `/${decoded}`
+  }
+
+  return null
+}
+
 /**
  * True when a `~/...` path climbs above `~` (e.g. `~/../outside.html`).
  * Such paths cannot travel as PATH segments under `/local-file/` because WHATWG
