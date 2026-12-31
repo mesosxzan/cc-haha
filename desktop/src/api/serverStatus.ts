@@ -11,6 +11,7 @@ export type ServerCapabilitiesResponse = {
   localOpenWith: boolean
   computerUse: boolean
   workspaceBrowserBridge: boolean
+  workspaceEdit?: boolean
 }
 
 export type ServerHostInfoResponse = {

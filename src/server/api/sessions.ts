@@ -82,7 +82,7 @@ import {
   listSkillSlashCommands,
   type SkillSlashCommand,
 } from './skills.js'
-import { WorkspaceService, type WorkspaceRawFile } from '../services/workspaceService.js'
+import { MAX_WORKSPACE_EDIT_BYTES, WorkspaceService, type WorkspaceRawFile } from '../services/workspaceService.js'
 import { ReviewService, type ReviewSource } from '../services/reviewService.js'
 import { generateReviewAi, type ReviewAiKind, type ReviewAiResult } from '../services/reviewAiService.js'
 import {
@@ -531,7 +531,8 @@ export async function handleSessionsApi(
     }
 
     if (subResource === 'workspace') {
-      if (req.method !== 'GET') {
+      const isFileWrite = req.method === 'PUT' && segments[4] === 'file'
+      if (req.method !== 'GET' && !isFileWrite) {
         return Response.json(
           { error: 'METHOD_NOT_ALLOWED', message: `Method ${req.method} not allowed` },
           { status: 405 }
@@ -1153,6 +1154,9 @@ async function handleSessionWorkspaceRoute(
         requireWorkspaceStatPaths(url),
       ).then((files) => ({ files })))
     case 'file':
+      if (req.method === 'PUT') {
+        return await putWorkspaceFile(req, sessionId, url)
+      }
       return await runWorkspaceRequest(() => workspaceService.readFile(
         sessionId,
         requireWorkspacePath(url, 'file'),
@@ -1612,6 +1616,50 @@ function requireWorkspacePath(url: URL, route: 'file' | 'diff' | 'raw' | 'downlo
     throw ApiError.badRequest(`path query parameter is required for workspace ${route}`)
   }
   return filePath
+}
+
+const MAX_WORKSPACE_EDIT_BODY_BYTES = MAX_WORKSPACE_EDIT_BYTES * 4 + 16_384
+
+async function putWorkspaceFile(req: Request, sessionId: string, url: URL): Promise<Response> {
+  const requestedPath = requireWorkspacePath(url, 'file')
+  const declaredLength = Number(req.headers.get('content-length') ?? '')
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_WORKSPACE_EDIT_BODY_BYTES) {
+    throw new ApiError(413, 'Workspace edit body exceeds the size limit', 'PAYLOAD_TOO_LARGE')
+  }
+  let body: unknown
+  try {
+    body = await req.json()
+  } catch {
+    throw ApiError.badRequest('Invalid JSON body')
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw ApiError.badRequest('Workspace edit body must be an object')
+  }
+  const input = body as Record<string, unknown>
+  if (Object.keys(input).some((key) => key !== 'content' && key !== 'expectedVersion' && key !== 'force')) {
+    throw ApiError.badRequest('Unsupported workspace edit field')
+  }
+  if (typeof input.content !== 'string') {
+    throw ApiError.badRequest('content must be a string')
+  }
+  if (input.expectedVersion !== undefined && typeof input.expectedVersion !== 'string') {
+    throw ApiError.badRequest('expectedVersion must be a string')
+  }
+  if (input.force !== undefined && typeof input.force !== 'boolean') {
+    throw ApiError.badRequest('force must be a boolean')
+  }
+  if (Buffer.byteLength(input.content, 'utf8') > MAX_WORKSPACE_EDIT_BYTES) {
+    throw new ApiError(413, 'File exceeds the online edit size limit', 'PAYLOAD_TOO_LARGE')
+  }
+  return runWorkspaceRequest(() => workspaceService.writeFile(
+    sessionId,
+    requestedPath,
+    input.content as string,
+    {
+      ...(typeof input.expectedVersion === 'string' ? { expectedVersion: input.expectedVersion } : {}),
+      ...(input.force === true ? { force: true } : {}),
+    },
+  ))
 }
 
 const MAX_WORKSPACE_STAT_PATHS = 20

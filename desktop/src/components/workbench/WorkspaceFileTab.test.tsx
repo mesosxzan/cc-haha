@@ -1,10 +1,44 @@
 import '@testing-library/jest-dom'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { loadFile, loadStatus } = vi.hoisted(() => ({
   loadFile: vi.fn().mockResolvedValue(undefined),
   loadStatus: vi.fn().mockResolvedValue(undefined),
+}))
+const saveWorkspaceFile = vi.hoisted(() => vi.fn())
+vi.mock('../../api/sessions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/sessions')>()
+  return {
+    ...actual,
+    sessionsApi: {
+      ...actual.sessionsApi,
+      saveWorkspaceFile,
+    },
+  }
+})
+vi.mock('../workspace/surfaces/WorkspaceCodeEditor', () => ({
+  WorkspaceCodeEditor: ({ value, language, onChange, onSave, ariaLabel }: {
+    value: string
+    language: string
+    ariaLabel: string
+    onChange: (value: string) => void
+    onSave?: () => void
+  }) => (
+    <textarea
+      data-testid="code-editor"
+      data-language={language}
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onKeyDown={(event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault()
+          onSave?.()
+        }
+      }}
+    />
+  ),
 }))
 const openWithState = vi.hoisted(() => ({
   primaryTarget: { id: 'code', kind: 'ide', label: 'VS Code', icon: '', platform: 'darwin' },
@@ -134,10 +168,13 @@ vi.mock('../workspace/WorkspaceFileOpenWith', () => ({
 }))
 
 import { WorkspaceFileTab } from './WorkspaceFileTab'
+import { ApiError } from '../../api/client'
 import { openLocalFileWithSystem } from '../../lib/systemFileOpen'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useServerConnectionStore } from '../../stores/serverConnectionStore'
 import { useWorkspaceChatContextStore } from '../../stores/workspaceChatContextStore'
 import { useWorkspaceContentStore, type WorkspaceFileEntry } from '../../stores/workspaceContentStore'
+import { useWorkspaceEditorStore } from '../../stores/workspaceEditorStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import type { WorkspaceFileTab as WorkspaceFileTabModel } from '../../lib/workspace/types'
 
@@ -191,9 +228,12 @@ beforeEach(() => {
     loadStatus,
   })
   useWorkspaceChatContextStore.setState({ referencesBySession: {} })
+  useWorkspaceEditorStore.setState({ draftsByKey: {} })
   useWorkspaceStore.setState({ bySession: {}, sideWidth: 860, bottomHeight: 420 })
   loadFile.mockClear()
+  loadFile.mockResolvedValue(undefined)
   loadStatus.mockClear()
+  saveWorkspaceFile.mockReset()
 })
 
 afterEach(() => {
@@ -534,6 +574,228 @@ describe('content states', () => {
   })
 })
 
+describe('online editing', () => {
+  it('edits and saves an extensionless text file through the versioned write route', async () => {
+    seedEntry('Makefile', {
+      state: 'ok',
+      previewType: 'text',
+      content: 'build:\n\techo old\n',
+      language: 'text',
+      editable: true,
+      version: 'v1',
+      size: 17,
+    })
+    saveWorkspaceFile.mockResolvedValueOnce({ path: 'Makefile', version: 'v2', size: 17 })
+    renderTab('Makefile')
+
+    fireEvent.click(screen.getByTestId('workspace-file-edit-toggle'))
+    const editor = screen.getByTestId('code-editor') as HTMLTextAreaElement
+    expect(editor.value).toBe('build:\n\techo old\n')
+    expect(editor).toHaveAttribute('data-language', 'text')
+
+    fireEvent.change(editor, { target: { value: 'build:\n\techo new\n' } })
+    expect(screen.getByTestId('workspace-file-dirty')).toBeInTheDocument()
+    const saveButton = screen.getByTestId('workspace-file-save')
+    expect(saveButton).toBeEnabled()
+    fireEvent.click(saveButton)
+
+    await waitFor(() => expect(saveWorkspaceFile).toHaveBeenCalledWith('session-a', 'Makefile', {
+      content: 'build:\n\techo new\n',
+      expectedVersion: 'v1',
+    }))
+    await waitFor(() => expect(screen.queryByTestId('workspace-file-dirty')).toBeNull())
+    expect(useWorkspaceContentStore.getState().filesByKey[`${SESSION}::Makefile`]).toMatchObject({
+      content: 'build:\n\techo new\n',
+      version: 'v2',
+    })
+    expect(useWorkspaceEditorStore.getState().draftsByKey[`${SESSION}::Makefile`]).toMatchObject({
+      baseVersion: 'v2',
+      draftContent: 'build:\n\techo new\n',
+    })
+  })
+
+  it('switches markdown between rendered preview and source editing, previewing the draft', async () => {
+    seedEntry('docs/README.md', {
+      state: 'ok',
+      previewType: 'text',
+      content: '# Old',
+      language: 'markdown',
+      editable: true,
+      version: 'md-1',
+      size: 5,
+    })
+    saveWorkspaceFile.mockResolvedValueOnce({ path: 'docs/README.md', version: 'md-2', size: 5 })
+    renderTab('docs/README.md')
+
+    expect(screen.getByTestId('markdown-surface')).toHaveTextContent('# Old')
+    fireEvent.click(screen.getByTestId('workspace-file-edit-toggle'))
+    const editor = screen.getByTestId('code-editor') as HTMLTextAreaElement
+    expect(editor).toHaveAttribute('data-language', 'markdown')
+    fireEvent.change(editor, { target: { value: '# New' } })
+
+    fireEvent.click(screen.getByTestId('workspace-file-edit-toggle'))
+    expect(screen.queryByTestId('code-editor')).toBeNull()
+    expect(screen.getByTestId('markdown-surface')).toHaveTextContent('# New')
+    expect(screen.getByTestId('workspace-file-dirty')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('workspace-file-save'))
+    await waitFor(() => expect(saveWorkspaceFile).toHaveBeenCalledWith('session-a', 'docs/README.md', {
+      content: '# New',
+      expectedVersion: 'md-1',
+    }))
+    await waitFor(() => expect(screen.queryByTestId('workspace-file-dirty')).toBeNull())
+  })
+
+  it('lets HTML preview switch into editable source and refreshes the preview after save', async () => {
+    seedEntry('site/index.html', {
+      state: 'ok',
+      previewType: 'text',
+      content: '<h1>Old</h1>',
+      language: 'html',
+      editable: true,
+      version: 'html-1',
+      htmlPreviewToken: 'token-1',
+      htmlPreviewEntry: 'index.html',
+      size: 12,
+    })
+    saveWorkspaceFile.mockResolvedValueOnce({ path: 'site/index.html', version: 'html-2', size: 12 })
+    renderTab('site/index.html')
+
+    expect(screen.getByTestId('workspace-html-preview')).toHaveAttribute(
+      'src',
+      'http://127.0.0.1:3456/html-preview/token-1/index.html',
+    )
+    fireEvent.click(screen.getByTestId('workspace-file-edit-toggle'))
+    fireEvent.change(screen.getByTestId('code-editor'), { target: { value: '<h1>New</h1>' } })
+    fireEvent.click(screen.getByTestId('workspace-file-save'))
+    await waitFor(() => expect(saveWorkspaceFile).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByTestId('workspace-file-edit-toggle'))
+    const preview = await screen.findByTestId('workspace-html-preview')
+    expect(preview).toHaveAttribute('src', 'http://127.0.0.1:3456/html-preview/token-1/index.html')
+    expect(useWorkspaceContentStore.getState().filesByKey[`${SESSION}::site/index.html`]).toMatchObject({
+      content: '<h1>New</h1>',
+      version: 'html-2',
+    })
+  })
+
+  it('shows a conflict banner on a stale save and lets the user force overwrite', async () => {
+    seedEntry('notes.txt', {
+      state: 'ok',
+      previewType: 'text',
+      content: 'old',
+      language: 'text',
+      editable: true,
+      version: 'n-1',
+      size: 3,
+    })
+    saveWorkspaceFile
+      .mockRejectedValueOnce(new ApiError(409, { error: 'FILE_CHANGED', message: 'changed' }))
+      .mockResolvedValueOnce({ path: 'notes.txt', version: 'n-2', size: 3 })
+    renderTab('notes.txt')
+
+    fireEvent.click(screen.getByTestId('workspace-file-edit-toggle'))
+    fireEvent.change(screen.getByTestId('code-editor'), { target: { value: 'mine' } })
+    fireEvent.click(screen.getByTestId('workspace-file-save'))
+
+    expect(await screen.findByTestId('workspace-editor-conflict')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Force overwrite' }))
+    await waitFor(() => expect(saveWorkspaceFile).toHaveBeenLastCalledWith('session-a', 'notes.txt', {
+      content: 'mine',
+      expectedVersion: 'n-1',
+      force: true,
+    }))
+    await waitFor(() => expect(screen.queryByTestId('workspace-editor-conflict')).toBeNull())
+  })
+
+  it('reloads the latest disk version from the external-change banner, discarding the draft', async () => {
+    seedEntry('notes.txt', {
+      state: 'ok',
+      previewType: 'text',
+      content: 'old',
+      language: 'text',
+      editable: true,
+      version: 'n-1',
+      size: 3,
+    })
+    renderTab('notes.txt')
+    fireEvent.click(screen.getByTestId('workspace-file-edit-toggle'))
+    fireEvent.change(screen.getByTestId('code-editor'), { target: { value: 'mine' } })
+    act(() => {
+      useWorkspaceEditorStore.getState().syncFromDisk(SESSION, 'notes.txt', {
+        content: 'theirs',
+        version: 'n-2',
+        editable: true,
+      })
+    })
+    expect(screen.getByTestId('workspace-editor-conflict')).toBeInTheDocument()
+
+    loadFile.mockImplementationOnce(async () => {
+      useWorkspaceContentStore.setState((state) => ({
+        filesByKey: {
+          ...state.filesByKey,
+          [`${SESSION}::notes.txt`]: {
+            ...state.filesByKey[`${SESSION}::notes.txt`],
+            path: 'notes.txt',
+            state: 'ok',
+            previewType: 'text',
+            content: 'theirs',
+            language: 'text',
+            editable: true,
+            version: 'n-2',
+          } as WorkspaceFileEntry,
+        },
+      }))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+
+    await waitFor(() => expect(useWorkspaceEditorStore.getState().draftsByKey[`${SESSION}::notes.txt`]).toMatchObject({
+      draftContent: 'theirs',
+      baseContent: 'theirs',
+      baseVersion: 'n-2',
+      externalChange: false,
+    }))
+    expect(screen.queryByTestId('workspace-editor-conflict')).toBeNull()
+  })
+
+  it('keeps a non-editable text file read-only', () => {
+    seedEntry('large.txt', {
+      state: 'ok',
+      previewType: 'text',
+      content: 'a',
+      language: 'text',
+      editable: false,
+      editBlockedReason: 'truncated',
+      truncated: true,
+    })
+    renderTab('large.txt')
+    expect(screen.queryByTestId('workspace-file-edit-toggle')).toBeNull()
+    expect(screen.getByTestId('code-surface')).toBeInTheDocument()
+  })
+
+  it('hides editing when the connected server does not advertise workspaceEdit', () => {
+    const previous = useServerConnectionStore.getState().capabilities
+    useServerConnectionStore.setState({ capabilities: { ...previous, workspaceEdit: false } })
+    try {
+      seedEntry('notes.txt', {
+        state: 'ok',
+        previewType: 'text',
+        content: 'hello',
+        language: 'text',
+        editable: true,
+        version: 'v1',
+        size: 5,
+      })
+      renderTab('notes.txt')
+      expect(screen.queryByTestId('workspace-file-edit-toggle')).toBeNull()
+    } finally {
+      act(() => {
+        useServerConnectionStore.setState({ capabilities: previous })
+      })
+    }
+  })
+})
+
 describe('refresh', () => {
   it('forces a re-read on request', () => {
     seedEntry('src/a.ts', { state: 'ok', content: 'const x = 1' })
@@ -705,6 +967,43 @@ describe('breadcrumb and chat handoff', () => {
     expect(screen.getByRole('navigation', { name: 'File path' })).toHaveTextContent(
       '/',
     )
+  })
+
+  it('opens a directory tab when a folder in the file path is clicked', () => {
+    seedEntry('web-ui/dist/index.html', {
+      state: 'ok',
+      previewType: 'text',
+      content: '',
+      watchPath: 'web-ui/dist/index.html',
+    })
+    renderTab('web-ui/dist/index.html')
+
+    fireEvent.click(screen.getByRole('button', { name: 'web-ui' }))
+
+    expect(useWorkspaceStore.getState().getTabs(SESSION, 'side')).toEqual([
+      expect.objectContaining({ kind: 'directory', path: 'web-ui' }),
+    ])
+    expect(useWorkspaceStore.getState().getSession(SESSION).layout).toBe('split')
+  })
+
+  it('opens the workspace root from the project breadcrumb segment', () => {
+    seedEntry('src/a.ts', { state: 'ok', previewType: 'text', content: '' })
+    renderTab('src/a.ts')
+
+    fireEvent.click(screen.getByRole('button', { name: 'repo' }))
+
+    expect(useWorkspaceStore.getState().getTabs(SESSION, 'side')).toEqual([
+      expect.objectContaining({ kind: 'directory', path: '' }),
+    ])
+  })
+
+  it('keeps outside-workspace absolute path segments non-clickable', () => {
+    seedEntry('/outside/place/todo.html', { state: 'ok', previewType: 'text', content: '' })
+    renderTab('/outside/place/todo.html')
+
+    expect(screen.getByRole('navigation', { name: 'File path' })).toHaveTextContent('outside')
+    expect(screen.queryByRole('button', { name: 'outside' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'place' })).toBeNull()
   })
 
   it('sends a selection to the chat composer as a located quote', () => {

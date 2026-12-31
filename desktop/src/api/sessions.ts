@@ -474,14 +474,29 @@ export type WorkspaceReadFileResult = {
   size: number
   truncated?: boolean
   readBytes?: number
-  /** Document/media types only: changes whenever the bytes may have changed. */
+  /** Text (content hash) and document/media types: changes whenever the bytes may have changed. */
   version?: string
+  /** Text only: whether the server allows saving this file back. */
+  editable?: boolean
+  editBlockedReason?: 'truncated' | 'outside_workspace' | 'invalid_utf8' | 'protected'
   /** Video/audio only: short-lived single-file grant for HTTP byte-range streaming. */
   mediaToken?: string
   /** HTML only: short-lived grant for the sandboxed `/html-preview/<token>/…` route. */
   htmlPreviewToken?: string
   htmlPreviewEntry?: string
   error?: string
+}
+
+export type WorkspaceWriteFileResult = {
+  path: string
+  version: string
+  size: number
+}
+
+export type WorkspaceWriteFileRequest = {
+  content: string
+  expectedVersion: string
+  force?: boolean
 }
 
 export type WorkspaceTreeEntry = {
@@ -973,6 +988,10 @@ export const sessionsApi = {
 
   getWorkspaceFile(sessionId: string, workspacePath: string, signal?: AbortSignal) {
     return api.get<WorkspaceReadFileResult>(buildWorkspacePath(sessionId, 'file', workspacePath), { signal })
+  },
+
+  saveWorkspaceFile(sessionId: string, workspacePath: string, body: WorkspaceWriteFileRequest) {
+    return api.put<WorkspaceWriteFileResult>(buildWorkspacePath(sessionId, 'file', workspacePath), body)
   },
 
   /**

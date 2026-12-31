@@ -13,8 +13,10 @@ import {
   basenameOf,
   isBlankBrowserTab,
   isBlankFileTab,
+  normalizeWorkspaceDirectoryPath,
   reviewSourceKey,
   type WorkspaceBrowserTab,
+  type WorkspaceDirectoryTab,
   type WorkspaceRemoteBrowserTab,
   type WorkspaceClosedGroup,
   type WorkspaceCloseScope,
@@ -167,6 +169,8 @@ type WorkspaceStore = {
   ) => void
   setReviewSource: (sessionId: string, tabId: string, source: WorkspaceReviewSource) => void
   setReviewSelectedPath: (sessionId: string, tabId: string, path: string | null) => void
+  /** Drill into another folder inside an existing directory tab. */
+  setDirectoryTabPath: (sessionId: string, tabId: string, path: string) => void
   setReviewViewedPaths: (sessionId: string, tabId: string, paths: string[], snapshot?: string) => void
   setTerminalStatus: (
     sessionId: string,
@@ -590,6 +594,28 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       }
 
       // --- Reuse rules -----------------------------------------------------
+      if (target.kind === 'directory') {
+        const directoryPath = normalizeWorkspaceDirectoryPath(target.path)
+        const existing = dockTabs.find(
+          (tab): tab is WorkspaceDirectoryTab => tab.kind === 'directory' && tab.path === directoryPath,
+        )
+        if (existing) {
+          createdId = existing.id
+          let next: WorkspaceSessionState = current
+          if (activate) {
+            next = focusTab(
+              {
+                ...current,
+                [activeIdKey(dock)]: existing.id,
+                layout: current.layout === 'hidden' ? 'split' : current.layout,
+              },
+              'active-side-tab',
+            )
+          }
+          return { bySession: { ...store.bySession, [sessionId]: next } }
+        }
+      }
+
       if (target.kind === 'file') {
         const existing = dockTabs.find(
           (tab) => tab.kind === 'file' && sameWorkspaceFileTabPath(sessionId, tab.path, target.path),
@@ -723,6 +749,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
             createdAt,
             path: target.path,
             ...(target.reveal ? { reveal: { ...target.reveal, nonce: ++focusNonce } } : {}),
+          }
+          break
+        case 'directory':
+          tab = {
+            id: nextId('wt-dir'),
+            kind: 'directory',
+            dock: 'side',
+            preview: false,
+            createdAt,
+            path: normalizeWorkspaceDirectoryPath(target.path),
           }
           break
         case 'browser':
@@ -959,7 +995,9 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         const closedTab = entry.tab
         const existingIndex = closedTab.kind === 'file'
           ? tabs.findIndex((candidate) => candidate.kind === 'file' && sameWorkspaceFileTabPath(sessionId, candidate.path, closedTab.path))
-          : -1
+          : closedTab.kind === 'directory'
+            ? tabs.findIndex((candidate) => candidate.kind === 'directory' && candidate.path === closedTab.path)
+            : -1
         // The file may have been reopened since this close action. Keep its
         // current identity and location; undo is an explicit durable open.
         if (existingIndex >= 0) {
@@ -1071,6 +1109,19 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       return { bySession: { ...store.bySession, [sessionId]: { ...current, tabs } } }
     }),
 
+  setDirectoryTabPath: (sessionId, tabId, path) =>
+    set((store) => {
+      const current = session(store.bySession, sessionId)
+      const index = current.tabs.findIndex((tab) => tab.id === tabId && tab.kind === 'directory')
+      if (index < 0) return store
+      const tab = current.tabs[index] as WorkspaceDirectoryTab
+      const nextPath = normalizeWorkspaceDirectoryPath(path)
+      if (tab.path === nextPath) return store
+      const tabs = [...current.tabs]
+      tabs[index] = { ...tab, path: nextPath }
+      return { bySession: { ...store.bySession, [sessionId]: { ...current, tabs } } }
+    }),
+
   setReviewSelectedPath: (sessionId, tabId, path) =>
     set((store) => {
       const current = session(store.bySession, sessionId)
@@ -1162,6 +1213,7 @@ export function workspaceTabTitle(
     newTab: string
     review: string
     files: string
+    directoryRoot?: string
     terminal: (ordinal: number) => string
   },
 ): string {
@@ -1176,6 +1228,8 @@ export function workspaceTabTitle(
       // Opening "Files" with nothing selected is a tree waiting for a choice;
       // an empty basename would render as a nameless tab.
       return tab.path ? basenameOf(tab.path) : labels.files
+    case 'directory':
+      return tab.path ? basenameOf(tab.path) : labels.directoryRoot ?? labels.files
     case 'browser':
       return tab.title?.trim() || (tab.url ? hostLabel(tab.url) : labels.newTab)
     case 'remote-browser': {

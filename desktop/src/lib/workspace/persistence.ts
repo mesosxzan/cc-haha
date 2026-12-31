@@ -131,6 +131,9 @@ export function serializeWorkspaceTab(tab: WorkspaceTab): PersistedWorkspaceTab 
         path: tab.path,
         ...(tab.reveal ? { line: tab.reveal.line } : {}),
       }
+    case 'directory':
+      // Directory listings are runtime navigation, not durable tabs.
+      return null
     case 'browser':
       return {
         kind: 'browser',

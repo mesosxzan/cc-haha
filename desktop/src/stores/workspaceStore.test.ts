@@ -31,6 +31,7 @@ import {
   workspaceTabTitle,
 } from './workspaceStore'
 import { useWorkspaceContentStore } from './workspaceContentStore'
+import { serializeWorkspace, serializeWorkspaceTab } from '../lib/workspace/persistence'
 import type {
   WorkspaceBrowserTab,
   WorkspaceTerminalTab,
@@ -890,5 +891,63 @@ describe('file tab path deduplication across absolute and relative opens', () =>
 
     expect(restoredId).toBe(relId)
     expect(sideTabs()).toHaveLength(1)
+  })
+})
+
+describe('directory tabs', () => {
+  const labels = {
+    newTab: 'New tab',
+    review: 'Review',
+    files: 'Files',
+    terminal: (ordinal: number) => `Terminal ${ordinal}`,
+  }
+
+  it('creates a normalized runtime directory tab and reuses it for the same path', () => {
+    const first = store().openTarget(SESSION, { kind: 'directory', path: 'web-ui\\dist' })!
+    const tab = store().getTab(SESSION, first)
+    expect(tab).toMatchObject({ kind: 'directory', path: 'web-ui/dist' })
+    expect(workspaceTabTitle(tab!, labels)).toBe('dist')
+    expect(store().getSession(SESSION).layout).toBe('split')
+
+    const second = store().openTarget(SESSION, { kind: 'directory', path: 'web-ui/dist/' })!
+    expect(second).toBe(first)
+    expect(sideTabs()).toHaveLength(1)
+    expect(store().getSession(SESSION).activeSideTabId).toBe(first)
+  })
+
+  it('drills within one directory tab and normalizes back to the workspace root', () => {
+    const id = store().openTarget(SESSION, { kind: 'directory', path: 'src' })!
+    store().setDirectoryTabPath(SESSION, id, 'src/lib/')
+    expect(store().getTab(SESSION, id)).toMatchObject({ kind: 'directory', path: 'src/lib' })
+    store().setDirectoryTabPath(SESSION, id, '')
+    expect(store().getTab(SESSION, id)).toMatchObject({ kind: 'directory', path: '' })
+    expect(workspaceTabTitle(store().getTab(SESSION, id)!, labels)).toBe('Files')
+    expect(sideTabs()).toHaveLength(1)
+  })
+
+  it('keeps directory tabs out of persisted workspace state without disturbing active file fallback', () => {
+    const fileId = openFile('src/a.ts')
+    const dirId = store().openTarget(SESSION, { kind: 'directory', path: 'web-ui' })!
+    expect(store().getSession(SESSION).activeSideTabId).toBe(dirId)
+
+    const dirTab = store().getTab(SESSION, dirId)!
+    expect(serializeWorkspaceTab(dirTab)).toBeNull()
+    const persisted = serializeWorkspace(store().bySession, { sideWidth: 860, bottomHeight: 420 })
+    const session = persisted.sessions[SESSION]!
+    expect(session.tabs.map((tab) => tab.kind)).toEqual(['file'])
+    expect(session.activeSideTabId).toBe(fileId)
+  })
+
+  it('reopens a closed directory tab and deduplicates an already-open path', () => {
+    const id = store().openTarget(SESSION, { kind: 'directory', path: 'src' })!
+    store().closeTab(SESSION, id)
+    expect(store().reopenClosedTab(SESSION)).toBe(id)
+    expect(store().getTab(SESSION, id)).toMatchObject({ kind: 'directory', path: 'src' })
+
+    store().closeTab(SESSION, id)
+    const reopened = store().openTarget(SESSION, { kind: 'directory', path: 'src' })!
+    expect(reopened).not.toBe(id)
+    expect(store().reopenClosedTab(SESSION)).toBe(reopened)
+    expect(sideTabs().filter((tab) => tab.kind === 'directory')).toHaveLength(1)
   })
 })

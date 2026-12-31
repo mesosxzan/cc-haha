@@ -22,6 +22,8 @@ export type WorkspaceFileTreePaneProps = {
   sessionId: string
   /** Highlighted row; the path of whatever the content area is showing. */
   selectedPath: string | null
+  /** When set, expand and highlight this directory instead of a file. */
+  selectedDirectoryPath?: string | null
   /** Every activation opens its own tab; repeat opens of one path dedup in the store. */
   onOpen: (path: string) => void
   autoFocus?: boolean
@@ -46,6 +48,7 @@ type TreeRow = {
 export function WorkspaceFileTreePane({
   sessionId,
   selectedPath,
+  selectedDirectoryPath = null,
   onOpen,
   autoFocus = false,
 }: WorkspaceFileTreePaneProps) {
@@ -85,8 +88,15 @@ export function WorkspaceFileTreePane({
   const candidatePath = watchPath ?? selectedPath
   // Absolute chat targets acquire their root-relative identity from the server.
   // Never turn an unvalidated absolute path into ancestors outside the workspace.
-  const selectedTreePath = candidatePath && !/^(?:[\\/]|[a-zA-Z]:)/.test(candidatePath)
-    ? candidatePath.replaceAll('\\', '/') : null
+  const selectedDirectoryTreePath = selectedDirectoryPath !== null
+    ? selectedDirectoryPath.replaceAll('\\', '/').replace(/^\/+|\/+$/g, '')
+    : null
+  const selectedIsDirectory = selectedDirectoryTreePath !== null
+  const selectedTreePath = selectedIsDirectory
+    ? selectedDirectoryTreePath
+    : candidatePath && !/^(?:[\\/]|[a-zA-Z]:)/.test(candidatePath)
+      ? candidatePath.replaceAll('\\', '/')
+      : null
   const revealedPath = useRef<string | null>(null)
   // Search results may include a watched file parent with no cached listing,
   // so refresh from the accepted watch event rather than tree object identity.
@@ -140,7 +150,10 @@ export function WorkspaceFileTreePane({
   useEffect(() => {
     if (!selectedTreePath || filter.trim()) return
     const segments = selectedTreePath.split('/').filter(Boolean)
-    for (let depth = 1; depth < segments.length; depth += 1) {
+    // Files need only their ancestor directories opened; a selected directory
+    // also opens itself so its children are visible in the tree.
+    const depthLimit = selectedIsDirectory ? segments.length : segments.length - 1
+    for (let depth = 1; depth <= depthLimit; depth += 1) {
       const path = segments.slice(0, depth).join('/')
       const store = useWorkspaceContentStore.getState()
       if (!store.isExpanded(sessionId, path)) void toggleDirectory(sessionId, path)
@@ -148,7 +161,7 @@ export function WorkspaceFileTreePane({
     }
     // Follow a new active file, not every tree update: collapsing its parent or
     // scrolling elsewhere must remain under the user's control.
-  }, [filter, loadTree, selectedTreePath, sessionId, toggleDirectory])
+  }, [filter, loadTree, selectedIsDirectory, selectedTreePath, sessionId, toggleDirectory])
 
   const expanded = useMemo(
     () => new Set(expandedBySession[sessionId] ?? []),
@@ -258,7 +271,7 @@ export function WorkspaceFileTreePane({
 
   useLayoutEffect(() => {
     revealedPath.current = null
-  }, [filter, selectedTreePath, sessionId])
+  }, [filter, selectedIsDirectory, selectedTreePath, sessionId])
 
   useLayoutEffect(() => {
     if (scrollRef.current && scrollRef.current.scrollTop !== treeView.scrollTop) {
@@ -270,7 +283,10 @@ export function WorkspaceFileTreePane({
     if (!selectedTreePath || !treeView.open || filter.trim()) return
     const identity = `${sessionId}::${selectedTreePath}`
     if (revealedPath.current === identity) return
-    const selectedIndex = rows.findIndex((candidate) => !candidate.isDirectory && candidate.path === selectedTreePath)
+    const selectedIndex = rows.findIndex((candidate) => (
+      candidate.path === selectedTreePath
+      && (selectedIsDirectory ? candidate.isDirectory : !candidate.isDirectory)
+    ))
     if (selectedIndex < 0) return
     if (treeWindow.virtualized && (selectedIndex < treeWindow.startIndex || selectedIndex >= treeWindow.endIndex)) {
       treeWindow.ensureIndexVisible(selectedIndex)
@@ -280,7 +296,7 @@ export function WorkspaceFileTreePane({
     if (!row) return
     row.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     revealedPath.current = identity
-  }, [filter, rows, selectedTreePath, sessionId, treeView.open, treeWindow])
+  }, [filter, rows, selectedIsDirectory, selectedTreePath, sessionId, treeView.open, treeWindow])
 
   const handleActivate = (row: TreeRow) => {
     if (row.isDirectory) {
@@ -304,7 +320,7 @@ export function WorkspaceFileTreePane({
     // Give the new active file the tab stop without moving DOM focus away from
     // the surface (or search field) that opened it.
     setFocusedPath(null)
-  }, [selectedTreePath, sessionId, setFocusedPath])
+  }, [selectedIsDirectory, selectedTreePath, sessionId, setFocusedPath])
 
   return (
     <div
@@ -385,7 +401,8 @@ export function WorkspaceFileTreePane({
         ) : (
           <div style={treeWindow.virtualized ? { paddingTop: treeWindow.topSpacer, paddingBottom: treeWindow.bottomSpacer } : undefined}>
             {visibleRows.map((row) => {
-              const isSelected = !row.isDirectory && row.path === selectedTreePath
+              const isSelected = row.path === selectedTreePath
+                && (selectedIsDirectory ? row.isDirectory : !row.isDirectory)
               return (
                 <div
                   key={row.path}

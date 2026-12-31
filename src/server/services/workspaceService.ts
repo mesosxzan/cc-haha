@@ -2,6 +2,7 @@ import { ApiError } from '../middleware/errorHandler.js'
 import * as fs from 'node:fs/promises'
 import { constants as fsConstants, watch, type FSWatcher } from 'node:fs'
 import { execFile as execFileCallback } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
 import * as path from 'node:path'
 import { promisify } from 'node:util'
 import { diffLines } from 'diff'
@@ -34,6 +35,7 @@ import { issueWorkspaceMediaGrant } from './workspaceMediaGrant.js'
 import { issueWorkspacePreviewGrant } from './workspacePreviewGrant.js'
 
 const MAX_PREVIEW_BYTES = 1024 * 1024
+export const MAX_WORKSPACE_EDIT_BYTES = MAX_PREVIEW_BYTES
 const MAX_IMAGE_PREVIEW_BYTES = 20 * 1024 * 1024
 const MAX_VIDEO_PREVIEW_BYTES = 2 * 1024 * 1024 * 1024
 export const MAX_WORKSPACE_DOWNLOAD_BYTES = 20 * 1024 * 1024
@@ -93,6 +95,38 @@ function isProtectedDownloadPath(filePath: string): boolean {
       /^id_(rsa|dsa|ecdsa|ed25519)(?:\.|$)/.test(name) ||
       /\.(pem|key|p12|pfx|keystore)$/.test(name)
   })
+}
+
+function hasVcsMetadataSegment(filePath: string): boolean {
+  return filePath.split(/[\\/]/).some((segment) => segment.length > 0 && isVcsMetadataDirectoryName(segment))
+}
+
+function sha256Hex(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+/** Strict UTF-8 validation, preserving a leading BOM in the decoded text. */
+function strictUtf8Text(bytes: Buffer): string | null {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch {
+    return null
+  }
+}
+
+const workspaceWriteQueues = new Map<string, Promise<unknown>>()
+
+/** Serialize saves of one canonical file inside this server process. */
+async function withWorkspaceWriteLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = workspaceWriteQueues.get(key) ?? Promise.resolve()
+  const run = previous.catch(() => undefined).then(task)
+  const settled = run.then(() => undefined, () => undefined)
+  workspaceWriteQueues.set(key, settled)
+  try {
+    return await run
+  } finally {
+    if (workspaceWriteQueues.get(key) === settled) workspaceWriteQueues.delete(key)
+  }
 }
 
 const LANGUAGE_MAP: Record<string, string> = {
@@ -222,8 +256,14 @@ export type WorkspaceReadFileResult = {
   size: number
   truncated?: boolean
   readBytes?: number
-  /** Document/media types only: changes whenever the bytes may have changed. */
+  /** Text (content hash) and document/media types: changes whenever the bytes may have changed. */
   version?: string
+  /**
+   * Text only: whether this file may be saved back through the write route.
+   * Decided from content and workspace boundaries, never from the extension.
+   */
+  editable?: boolean
+  editBlockedReason?: WorkspaceFileEditBlockedReason
   /** Video/audio only: short-lived single-file grant for HTTP byte-range streaming. */
   mediaToken?: string
   /**
@@ -234,6 +274,23 @@ export type WorkspaceReadFileResult = {
   htmlPreviewToken?: string
   htmlPreviewEntry?: string
   error?: string
+}
+
+export type WorkspaceFileEditBlockedReason =
+  | 'truncated'
+  | 'outside_workspace'
+  | 'invalid_utf8'
+  | 'protected'
+
+export type WorkspaceWriteFileResult = {
+  path: string
+  version: string
+  size: number
+}
+
+export type WorkspaceWriteFileOptions = {
+  expectedVersion?: string
+  force?: boolean
 }
 
 /** A validated file the `raw` route may stream. */
@@ -795,6 +852,21 @@ export class WorkspaceService {
     }
 
     const htmlPreviewable = /\.(?:html?|xhtml)$/i.test(resolvedPath.absolutePath)
+    const truncated = content.length < stat.stat.size
+    const canonicalRelativePath = this.normalizeRelativePath(
+      path.relative(resolvedPath.canonicalWorkspaceRoot, resolvedPath.canonicalTargetPath),
+    )
+    const editBlockedReason: WorkspaceFileEditBlockedReason | undefined =
+      this.isRootedRequestPath(resolvedPath.relativePath)
+      || this.isRootedRequestPath(canonicalRelativePath)
+        ? 'outside_workspace'
+        : truncated
+          ? 'truncated'
+          : hasVcsMetadataSegment(resolvedPath.relativePath) || hasVcsMetadataSegment(canonicalRelativePath)
+            ? 'protected'
+            : strictUtf8Text(content) === null
+              ? 'invalid_utf8'
+              : undefined
     return {
       state: 'ok',
       path: resolvedPath.relativePath,
@@ -802,8 +874,11 @@ export class WorkspaceService {
       content: content.toString('utf8'),
       language,
       size: stat.stat.size,
-      truncated: content.length < stat.stat.size,
+      truncated,
       readBytes: content.length,
+      editable: editBlockedReason === undefined,
+      ...(editBlockedReason ? { editBlockedReason } : {}),
+      ...(truncated ? {} : { version: sha256Hex(content) }),
       ...(htmlPreviewable
         ? {
             htmlPreviewToken: issueWorkspacePreviewGrant({
@@ -814,6 +889,138 @@ export class WorkspaceService {
           }
         : {}),
     }
+  }
+
+  /**
+   * Save edited text back to an existing workspace file.
+   *
+   * The workspace boundary is enforced again here rather than trusted from the
+   * read: only regular text files inside the session workdir may be written,
+   * VCS metadata is off limits, and the caller's `expectedVersion` must still
+   * match the bytes on disk unless it explicitly forces the overwrite. The
+   * replacement is atomic (same-directory temp file + rename) and keeps the
+   * original file mode.
+   */
+  async writeFile(
+    sessionId: string,
+    filePath: string,
+    content: string,
+    options?: WorkspaceWriteFileOptions,
+  ): Promise<WorkspaceWriteFileResult> {
+    if (typeof content !== 'string') {
+      throw ApiError.badRequest('File content must be a string')
+    }
+    if (!options?.force && !options?.expectedVersion) {
+      throw ApiError.badRequest('expectedVersion is required to save a file')
+    }
+    if (content.includes('\0')) {
+      throw new ApiError(415, 'Binary files cannot be edited', 'UNSUPPORTED_TYPE')
+    }
+    if (Buffer.from(content, 'utf8').toString('utf8') !== content) {
+      throw new ApiError(415, 'File content must be valid UTF-8 text', 'UNSUPPORTED_TYPE')
+    }
+    const newBytes = Buffer.from(content, 'utf8')
+    if (newBytes.length > MAX_WORKSPACE_EDIT_BYTES) {
+      throw new ApiError(413, 'File exceeds the online edit size limit', 'PAYLOAD_TOO_LARGE')
+    }
+
+    const resolvedPath = await this.resolveWorkspacePath(sessionId, filePath)
+    const canonicalRelativePath = this.normalizeRelativePath(
+      path.relative(resolvedPath.canonicalWorkspaceRoot, resolvedPath.canonicalTargetPath),
+    )
+    if (
+      this.isRootedRequestPath(resolvedPath.relativePath)
+      || this.isRootedRequestPath(canonicalRelativePath)
+      || hasVcsMetadataSegment(resolvedPath.relativePath)
+      || hasVcsMetadataSegment(canonicalRelativePath)
+    ) {
+      throw new ApiError(403, 'This workspace path cannot be edited', 'FORBIDDEN')
+    }
+
+    const canonicalTarget = resolvedPath.canonicalTargetPath
+    return withWorkspaceWriteLock(canonicalTarget, async () => {
+      // Re-resolve after taking the lock: the file or an ancestor symlink may
+      // have changed while this save waited behind another one.
+      const latest = await this.resolveWorkspacePath(sessionId, filePath)
+      const latestCanonicalRelativePath = this.normalizeRelativePath(
+        path.relative(latest.canonicalWorkspaceRoot, latest.canonicalTargetPath),
+      )
+      if (
+        latest.canonicalTargetPath !== canonicalTarget
+        || this.isRootedRequestPath(latest.relativePath)
+        || this.isRootedRequestPath(latestCanonicalRelativePath)
+        || hasVcsMetadataSegment(latest.relativePath)
+        || hasVcsMetadataSegment(latestCanonicalRelativePath)
+      ) {
+        throw new ApiError(409, 'File changed while saving; retry', 'FILE_CHANGED')
+      }
+
+      const stat = await this.safeStat(latest.canonicalTargetPath)
+      if (stat.kind === 'error') throw ApiError.internal(stat.message)
+      if (stat.kind === 'missing' || !stat.stat.isFile()) {
+        throw ApiError.notFound(`File not found: ${latest.relativePath}`)
+      }
+      if (stat.stat.size > MAX_WORKSPACE_EDIT_BYTES) {
+        throw new ApiError(413, 'File exceeds the online edit size limit', 'PAYLOAD_TOO_LARGE')
+      }
+
+      let currentBytes: Buffer
+      try {
+        currentBytes = await fs.readFile(latest.canonicalTargetPath)
+      } catch (error) {
+        throw ApiError.internal(
+          this.formatFsError('Failed to read workspace file', latest.canonicalTargetPath, error),
+        )
+      }
+      if (currentBytes.includes(0) || strictUtf8Text(currentBytes) === null) {
+        throw new ApiError(409, 'File changed while saving; retry', 'FILE_CHANGED')
+      }
+      if (!options?.force) {
+        if (sha256Hex(currentBytes) !== options?.expectedVersion) {
+          throw new ApiError(409, 'File changed on disk; reload or force overwrite', 'FILE_CHANGED')
+        }
+      }
+
+      const directory = path.dirname(latest.canonicalTargetPath)
+      const temporaryPath = path.join(
+        directory,
+        `.${path.basename(latest.canonicalTargetPath)}.cc-haha-${process.pid}-${randomBytes(6).toString('hex')}.tmp`,
+      )
+      let handle: Awaited<ReturnType<typeof fs.open>> | undefined
+      try {
+        handle = await fs.open(temporaryPath, 'wx', stat.stat.mode & 0o7777)
+        await handle.writeFile(newBytes)
+        await handle.chmod(stat.stat.mode & 0o7777).catch(() => {})
+        await handle.close()
+        handle = undefined
+        // Re-check the boundary immediately before replacing the target.
+        const beforeRename = await this.resolveWorkspacePath(sessionId, filePath)
+        if (
+          beforeRename.canonicalTargetPath !== canonicalTarget
+          || this.isRootedRequestPath(beforeRename.relativePath)
+          || hasVcsMetadataSegment(beforeRename.relativePath)
+          || hasVcsMetadataSegment(this.normalizeRelativePath(
+            path.relative(beforeRename.canonicalWorkspaceRoot, beforeRename.canonicalTargetPath),
+          ))
+        ) {
+          throw new ApiError(409, 'File changed while saving; retry', 'FILE_CHANGED')
+        }
+        await fs.rename(temporaryPath, latest.canonicalTargetPath)
+      } catch (error) {
+        if (handle) await handle.close().catch(() => {})
+        await fs.unlink(temporaryPath).catch(() => {})
+        if (error instanceof ApiError) throw error
+        throw ApiError.internal(
+          this.formatFsError('Failed to save workspace file', latest.canonicalTargetPath, error),
+        )
+      }
+
+      return {
+        path: latest.relativePath,
+        version: sha256Hex(newBytes),
+        size: newBytes.length,
+      }
+    })
   }
 
   /**

@@ -28,6 +28,7 @@ import {
   resetDocumentBlobCacheForTests,
 } from '../lib/workspace/documentBlobCache'
 import { useWorkspaceContentStore, workspaceFileKey } from './workspaceContentStore'
+import { useWorkspaceEditorStore, workspaceEditorKey } from './workspaceEditorStore'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -58,6 +59,7 @@ beforeEach(() => {
   mocks.getWorkspaceTree.mockReset()
   mocks.getWorkspaceMeta.mockReset()
   mocks.getWorkspaceStatus.mockReset()
+  useWorkspaceEditorStore.setState({ draftsByKey: {} })
 })
 
 describe('file content', () => {
@@ -628,5 +630,61 @@ describe('held document bytes', () => {
     expect(held(SESSION, 'a.pdf')).toBeUndefined()
     expect(held(SESSION, 'b.pdf')).toBeUndefined()
     expect(held('session-b', 'a.pdf')).toBeDefined()
+  })
+})
+
+describe('editor draft sync on reload', () => {
+  it('updates a clean editor with the new disk version and flags a dirty one instead', async () => {
+    mocks.getWorkspaceFile.mockResolvedValueOnce({
+      state: 'ok',
+      path: 'a.ts',
+      previewType: 'text',
+      content: 'v1',
+      language: 'typescript',
+      size: 2,
+      editable: true,
+      version: 'h1',
+    })
+    await store().loadFile(SESSION, 'a.ts')
+    const editors = useWorkspaceEditorStore.getState()
+    editors.openEditor(SESSION, 'a.ts', 'v1', 'h1')
+    editors.syncFromDisk(SESSION, 'a.ts', { content: 'v1', version: 'h1', editable: true })
+
+    mocks.getWorkspaceFile.mockResolvedValueOnce({
+      state: 'ok',
+      path: 'a.ts',
+      previewType: 'text',
+      content: 'v2',
+      language: 'typescript',
+      size: 2,
+      editable: true,
+      version: 'h2',
+    })
+    await store().loadFile(SESSION, 'a.ts', { force: true })
+    expect(useWorkspaceEditorStore.getState().draftsByKey[workspaceEditorKey(SESSION, 'a.ts')]).toMatchObject({
+      draftContent: 'v2',
+      baseContent: 'v2',
+      baseVersion: 'h2',
+      externalChange: false,
+    })
+
+    editors.updateDraft(SESSION, 'a.ts', 'mine')
+    mocks.getWorkspaceFile.mockResolvedValueOnce({
+      state: 'ok',
+      path: 'a.ts',
+      previewType: 'text',
+      content: 'v3',
+      language: 'typescript',
+      size: 2,
+      editable: true,
+      version: 'h3',
+    })
+    await store().loadFile(SESSION, 'a.ts', { force: true })
+    expect(useWorkspaceEditorStore.getState().draftsByKey[workspaceEditorKey(SESSION, 'a.ts')]).toMatchObject({
+      draftContent: 'mine',
+      baseContent: 'v2',
+      baseVersion: 'h2',
+      externalChange: true,
+    })
   })
 })

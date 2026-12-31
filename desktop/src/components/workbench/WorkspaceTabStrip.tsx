@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Bot, MessageCircle, FolderClosed, Globe, Monitor, Ellipsis, Plus, SquareTerminal, SquareSplitVertical, X } from 'lucide-react'
+import { Bot, MessageCircle, FolderClosed, FolderOpen, Globe, Monitor, Ellipsis, Plus, SquareTerminal, SquareSplitVertical, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { StatusDot } from '@/components/ui/Badge'
 import { tabChipClass, tabChipLabelClass } from '@/components/ui/tabChip'
@@ -21,6 +21,7 @@ const KIND_ICON = {
   'background-task': SquareTerminal,
   subagent: Bot,
   file: FolderClosed,
+  directory: FolderOpen,
   browser: Globe,
   'remote-browser': Monitor,
   review: SquareSplitVertical,
@@ -265,6 +266,7 @@ export function WorkspaceTabStrip({
               subagent: t('workspace.subagentTabTitle'),
               remoteBrowser: t('workspace.remoteBrowserTabTitle'),
               files: t('workspace.files.openTitle'),
+              directoryRoot: t('workspace.files.projectRoot'),
               terminal: (ordinal) => t('workspace.terminalTabTitle', { n: ordinal }),
             })
             const isActive = tab.id === activeTabId

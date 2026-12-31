@@ -11,6 +11,8 @@ import { parseResumeRequest } from './ws/resumableStreams.js'
 import type { TunnelGateway } from './p2p/mux.js'
 import { remoteAccessDiagnosticContext, type RemoteAccessDiagnosticContext } from './services/remoteAccessConnectivity.js'
 import { getServerCapabilities } from './services/serverRuntimeMode.js'
+import { handleHtmlPreview, htmlPreviewGrantToken, HTML_PREVIEW_PREFIX } from './api/htmlPreview.js'
+import { lookupWorkspacePreviewGrant } from './services/workspacePreviewGrant.js'
 
 const PREFIX = '/api/public-access'
 const COOKIE = '__Host-haha-remote'
@@ -586,6 +588,18 @@ export class PublicAccessServer {
     try {
       if (!this.server || !this.publicUrl) return json({ error: 'Remote access unavailable' }, 503)
       const url = new URL(request.url)
+      // Grant-protected workspace HTML preview. A sandboxed iframe is an opaque
+      // origin (`Origin: null`) and cannot carry the device cookie or bearer, so
+      // the short-lived grant in the path is the authorization — the same
+      // contract the direct server applies, scoped to the granted directory.
+      if (url.pathname.startsWith(HTML_PREVIEW_PREFIX)) {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return json({ error: 'Method not allowed' }, 405)
+        }
+        const grant = lookupWorkspacePreviewGrant(htmlPreviewGrantToken(url.pathname))
+        if (!grant) return json({ error: 'Not found' }, 404)
+        return await handleHtmlPreview(url, grant, request.headers)
+      }
       const origin = request.headers.get('Origin')
       const isApiOrSocket = ['api', 'ws'].includes(url.pathname.split('/').filter(Boolean)[0] ?? '')
       const crossSite = ['cross-site', 'same-site'].includes(request.headers.get('Sec-Fetch-Site') ?? '')

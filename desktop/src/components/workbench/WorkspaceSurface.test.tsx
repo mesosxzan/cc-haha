@@ -63,6 +63,7 @@ import { useTabStore } from '../../stores/tabStore'
 import { useBrowserUseStore } from '../../stores/browserUseStore'
 import { useServerConnectionStore } from '../../stores/serverConnectionStore'
 import { useWorkspaceBrowserStore } from '../../stores/workspaceBrowserStore'
+import { useWorkspaceEditorStore } from '../../stores/workspaceEditorStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { WorkspaceSurface, useBrowserUseEventBridge, useWorkspaceBrowserEventBridge } from './WorkspaceSurface'
 import { browserHost } from '../../lib/desktopHost/browserHost'
@@ -83,6 +84,7 @@ function renderSurface(props: Partial<Parameters<typeof WorkspaceSurface>[0]> = 
 
 beforeEach(() => {
   useWorkspaceStore.setState({ bySession: {} })
+  useWorkspaceEditorStore.setState({ draftsByKey: {} })
   useTabStore.setState({ tabs: [], activeTabId: SESSION })
   mocks.subscribeWorkspaceBrowserEvents.mockReset()
   mocks.subscribeWorkspaceBrowserEvents.mockResolvedValue(() => {})
@@ -1224,4 +1226,19 @@ it('confirms a keyboard close request and ignores requests for other parents', (
   act(() => { window.dispatchEvent(new CustomEvent('workspace-close-request', { detail: { sessionId: SESSION, tabId } })) })
   expect(screen.getByRole('dialog')).toHaveTextContent('Close side chat?')
   expect(useWorkspaceStore.getState().getTab(SESSION, tabId)).not.toBeNull()
+})
+
+it('confirms before closing a file tab with unsaved edits and discards the draft on confirm', () => {
+  const tabId = useWorkspaceStore.getState().openTarget(SESSION, { kind: 'file', path: 'src/a.ts' })!
+  useWorkspaceEditorStore.getState().openEditor(SESSION, 'src/a.ts', 'old', 'v1')
+  useWorkspaceEditorStore.getState().updateDraft(SESSION, 'src/a.ts', 'new')
+  renderSurface()
+
+  fireEvent.click(screen.getByTestId(`workspace-tab-close-${tabId}`))
+  expect(screen.getByRole('dialog')).toHaveTextContent('Discard unsaved changes?')
+  expect(useWorkspaceStore.getState().getTab(SESSION, tabId)).not.toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+  expect(useWorkspaceStore.getState().getTab(SESSION, tabId)).toBeNull()
+  expect(useWorkspaceEditorStore.getState().draftsByKey).toEqual({})
 })

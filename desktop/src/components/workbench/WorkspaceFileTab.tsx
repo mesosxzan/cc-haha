@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Binary, ChevronDown, ChevronRight, CircleAlert, Code2, Database, ExternalLink, Eye, FolderClosed, FolderOpen, PanelLeftClose, PanelLeftOpen, SearchX } from 'lucide-react'
+import { Binary, ChevronDown, CircleAlert, Code2, Database, ExternalLink, Eye, FolderClosed, FolderOpen, PanelLeftClose, PanelLeftOpen, Pencil, RotateCcw, SearchX } from 'lucide-react'
+import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { TargetIcon } from '@/components/composite/TargetIcon'
 import { useWorkspaceFileOpenTargets } from '@/components/workspace/workspaceFileOpenTargets'
 import { useDismissable } from '@/hooks/useDismissable'
+import { useWorkspaceFileEditor } from '@/hooks/useWorkspaceFileEditor'
 import { useTranslation } from '../../i18n'
 import { AudioPreview } from '../workspace/surfaces/AudioPreview'
 import { CodeSurface } from '../workspace/surfaces/CodeSurface'
@@ -16,10 +18,12 @@ import { OpenInSystemButton } from '../workspace/surfaces/OpenInSystemButton'
 import { PanelMessage } from '../workspace/surfaces/PanelMessage'
 import { VideoPreview } from '../workspace/surfaces/VideoPreview'
 import type { WorkspaceTextSelection } from '../workspace/surfaces/textSelection'
+import { WorkspaceCodeEditor } from '../workspace/surfaces/WorkspaceCodeEditor'
 import { WorkspaceFileOpenWith } from '../workspace/WorkspaceFileOpenWith'
 import { WorkspaceTreeSidebar } from '@/components/workbench/WorkspaceTreeSidebar'
 import { WorkspaceFileTreePane } from './WorkspaceFileTreePane'
 import { useMenuKeyboard } from './menuKeyboard'
+import { WorkspacePathBreadcrumb, buildFileBreadcrumbSegments } from './WorkspacePathBreadcrumb'
 import { useWorkspaceContentStore, type WorkspaceFileView } from '../../stores/workspaceContentStore'
 import { useWorkspaceChatContextStore } from '../../stores/workspaceChatContextStore'
 import { workspaceOpen } from '../../lib/workspace/openTarget'
@@ -78,6 +82,23 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
   const workDir = useWorkspaceContentStore((state) => state.statusBySession[sessionId]?.workDir) ?? null
   const repoName = useWorkspaceContentStore((state) => state.statusBySession[sessionId]?.repoName) ?? null
   const path = tab.path
+  const editor = useWorkspaceFileEditor(sessionId, path, entry)
+  const editorSaveRef = useRef(editor.save)
+  editorSaveRef.current = editor.save
+  const editorEditingRef = useRef(editor.editing)
+  editorEditingRef.current = editor.editing
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!editorEditingRef.current || event.defaultPrevented) return
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void editorSaveRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   const fileContentRef = useRef<HTMLDivElement>(null)
   const restoredSurface = useRef<{ node: HTMLElement; revealNonce: number | undefined }>()
   const [consumedReveal, setConsumedReveal] = useState<string | null>(null)
@@ -164,6 +185,11 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
 
   const closeOpenWith = useCallback(() => setOpenWithOpen(false), [])
 
+  const openBreadcrumbDirectory = useCallback((directoryPath: string) => {
+    setTreeOpen(true)
+    workspaceOpen.directory(sessionId, directoryPath)
+  }, [sessionId, setTreeOpen])
+
   useDismissable({
     open: openWithOpen,
     refs: [openWithRef, openWithTriggerRef],
@@ -187,9 +213,11 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
   // paths. Until it arrives, normalize separators without labelling a path
   // outside the project as project-relative.
   const relativePath = (entry?.watchPath ?? (insideRoot ? normalizedPath.slice(rootPrefix.length) : normalizedPath)).replaceAll('\\', '/')
-  const segments = relativePath ? relativePath.split('/').filter(Boolean) : []
   const projectSegment = repoName && relativePath && !isRootedLocalPath(relativePath) ? repoName : null
-  const breadcrumbSegments = projectSegment ? [projectSegment, ...segments] : segments
+  const breadcrumbSegments = buildFileBreadcrumbSegments({
+    relativePath,
+    projectLabel: projectSegment,
+  })
   const absolutePath = resolveAbsoluteOpenPath(path, workDir ?? undefined)
   const fileOpen = useWorkspaceFileOpenTargets(path ? absolutePath : null)
   const htmlPreviewToken = path && isHtmlFilePath(path) && entry?.state === 'ok'
@@ -211,27 +239,11 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
         data-testid="workspace-file-header"
         className="flex h-10 shrink-0 items-center gap-1 border-b border-[var(--color-border)] pl-3 pr-2"
       >
-        <nav
-          aria-label={t('workspace.files.breadcrumb')}
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[12px] text-[var(--color-text-tertiary)]"
-        >
-          {breadcrumbSegments.length === 0 ? (
-            <span className="truncate">/</span>
-          ) : (
-            breadcrumbSegments.map((segment, index) => (
-              <span key={`${segment}-${index}`} className="flex min-w-0 items-center gap-0.5">
-                {index > 0 ? (
-                  <ChevronRight size={12} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-[var(--color-text-tertiary)] opacity-70" />
-                ) : null}
-                <span
-                  className={`truncate ${index === breadcrumbSegments.length - 1 ? 'font-medium text-[var(--color-text-primary)]' : ''}`}
-                >
-                  {segment}
-                </span>
-              </span>
-            ))
-          )}
-        </nav>
+        <WorkspacePathBreadcrumb
+          segments={breadcrumbSegments}
+          ariaLabel={t('workspace.files.breadcrumb')}
+          onSelectDirectory={openBreadcrumbDirectory}
+        />
         {previewVisible ? <IconButton
           ref={treeToggleRef}
           icon={treeOpen
@@ -257,7 +269,22 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
                 if (previewVisible) setTreeOpen(true)
               }}
             />
-            {htmlPreviewToken ? (
+            {editor.canEdit ? (
+              <IconButton
+                icon={editor.editing
+                  ? <Eye size={14} strokeWidth={1.75} />
+                  : <Pencil size={14} strokeWidth={1.75} />}
+                label={t(editor.editing ? 'workspace.editor.preview' : 'workspace.editor.edit')}
+                size="sm"
+                tone="muted"
+                pressed={editor.editing}
+                data-testid="workspace-file-edit-toggle"
+                onClick={() => {
+                  if (editor.editing) editor.leaveEditing()
+                  else editor.startEditing()
+                }}
+              />
+            ) : htmlPreviewToken ? (
               <IconButton
                 icon={htmlPreviewVisible
                   ? <Code2 size={14} strokeWidth={1.75} />
@@ -268,6 +295,37 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
                 pressed={htmlPreviewVisible}
                 data-testid="workspace-file-html-toggle"
                 onClick={() => setHtmlPreviewVisible((visible) => !visible)}
+              />
+            ) : null}
+            {editor.dirty ? (
+              <span
+                data-testid="workspace-file-dirty"
+                className="shrink-0 text-[11px] text-[var(--color-text-secondary)]"
+              >
+                {t('workspace.editor.unsaved')}
+              </span>
+            ) : null}
+            {editor.canEdit && (editor.editing || editor.dirty) ? (
+              <Button
+                variant="primary"
+                size="sm"
+                className="shrink-0"
+                data-testid="workspace-file-save"
+                disabled={!editor.dirty || editor.saving}
+                loading={editor.saving}
+                onClick={() => { void editor.save() }}
+              >
+                {t(editor.saving ? 'workspace.editor.saving' : 'workspace.editor.save')}
+              </Button>
+            ) : null}
+            {editor.canEdit && editor.dirty ? (
+              <IconButton
+                icon={<RotateCcw size={14} strokeWidth={1.75} />}
+                label={t('workspace.editor.discard')}
+                size="sm"
+                tone="muted"
+                data-testid="workspace-file-discard"
+                onClick={() => { void editor.discardChanges() }}
               />
             ) : null}
             <span className="v6c-raised relative ml-1 flex h-7 shrink-0 items-stretch rounded-[var(--radius-control)] border border-[var(--color-border)]">
@@ -321,6 +379,49 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
         ) : null}
       </div>
 
+      {editor.dirty && (editor.conflict || editor.externalChange) ? (
+        <div
+          role="alert"
+          data-testid="workspace-editor-conflict"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-container)] px-3 py-2 text-[12px] text-[var(--color-text-primary)]"
+        >
+          <span className="min-w-0 flex-1">
+            {t(editor.conflict ? 'workspace.editor.conflict' : 'workspace.editor.externalChange')}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              void editor.reloadFromDisk().then((ok) => {
+                if (ok && !editor.editing) editor.leaveEditing()
+              })
+            }}
+          >
+            {t('workspace.editor.reload')}
+          </Button>
+          {editor.canEdit ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={editor.saving}
+              loading={editor.saving}
+              onClick={() => { void editor.save({ force: true }) }}
+            >
+              {t('workspace.editor.forceOverwrite')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {editor.saveError ? (
+        <p
+          role="alert"
+          data-testid="workspace-editor-error"
+          className="shrink-0 border-b border-[var(--color-border)] px-3 py-2 text-[12px] text-[var(--color-error)]"
+        >
+          {t('workspace.editor.saveFailed', { reason: editor.saveError })}
+        </p>
+      ) : null}
+
       <div data-testid="workspace-file-body" className="relative flex min-h-0 flex-1">
         {path ? <div key={viewKey} ref={fileContentRef} data-testid="workspace-file-preview" hidden={!previewVisible} className={`${previewVisible ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col`} onScrollCapture={(event) => {
           const surface = event.target
@@ -342,7 +443,17 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
             <PanelMessage icon={Binary} message={t('workspace.previewState.binary')} action={systemAction} />
           ) : entry.state === 'error' ? (
             <PanelMessage icon={CircleAlert} tone="error" message={entry.error || t('workspace.loadError')} action={systemAction} />
-          ) : htmlPreviewToken && htmlPreviewVisible ? (
+          ) : editor.canEdit && editor.editing ? (
+            <WorkspaceCodeEditor
+              key={`${viewKey}:edit`}
+              value={editor.content}
+              language={entry.language ?? (isMarkdown(path) ? 'markdown' : 'text')}
+              ariaLabel={t('workspace.editor.ariaLabel', { name: basenameOf(path) || path })}
+              lineWrapping={isMarkdown(path)}
+              onChange={editor.updateContent}
+              onSave={() => { void editor.save() }}
+            />
+          ) : htmlPreviewToken && (editor.canEdit ? !editor.editing : htmlPreviewVisible) ? (
             <HtmlPreview
               path={path}
               token={htmlPreviewToken}
@@ -397,7 +508,7 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
             />
           ) : isMarkdown(path) ? (
             <MarkdownSurface
-              value={entry.content ?? ''}
+              value={editor.content}
               path={relativePath || path}
               sessionId={sessionId}
               workDir={workDir}
@@ -405,7 +516,7 @@ export function WorkspaceFileTab({ sessionId, tab }: WorkspaceFileTabProps) {
             />
           ) : (
             <CodeSurface
-              value={entry.content ?? ''}
+              value={editor.content}
               language={entry.language ?? 'text'}
               reveal={tab.reveal}
               revealScroll={revealScroll}

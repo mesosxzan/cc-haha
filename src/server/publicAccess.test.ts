@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createResumableSocketHandler } from './ws/resumableStreams.js'
 import { PublicAccessServer, isPublicBusinessPathAllowed, migratePublicAccessStore } from './publicAccess.js'
+import { clearWorkspacePreviewGrantsForTests, issueWorkspacePreviewGrant } from './services/workspacePreviewGrant.js'
 import { handleVoiceApi } from './api/voice.js'
 import { fakeProviderRecord, fakeTargets } from './services/voice/__tests__/fakeCorrection.js'
 import { FakeProvider, makeWav, memoryPreferencesStore } from './services/voice/__tests__/fakeProvider.js'
@@ -432,6 +433,7 @@ describe('public transport boundary', () => {
     expect(upgrades.map(data => data.mediaRefs)).toEqual([true, false])
     expect(upgrades.every(data => !data.livePreview)).toBe(true)
     expect(isPublicBusinessPathAllowed(new URL('https://x/api/sessions/s/tool-images/toolu_1/0?variant=full'), 'GET')).toBe(true)
+    expect(isPublicBusinessPathAllowed(new URL('https://x/api/sessions/s/workspace/file?path=a.txt'), 'PUT')).toBe(true)
   })
 
   test('rejected or expired native pairings never issue a bearer token', async () => {
@@ -509,6 +511,27 @@ describe('public transport boundary', () => {
     expect(isPublicBusinessPathAllowed(new URL('https://example.test/api/permissions/mode'), 'PUT')).toBe(false)
     expect(isPublicBusinessPathAllowed(new URL('https://example.test/api/models/current'), 'PUT')).toBe(true)
     expect(isPublicBusinessPathAllowed(new URL('https://example.test/api/effort'), 'PUT')).toBe(true)
+  })
+
+  test('paired browser loads workspace HTML preview through a short-lived grant without device cookies', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'remote-access-html-'))
+    cleanups.push(() => { clearWorkspacePreviewGrantsForTests(); rmSync(dir, { recursive: true, force: true }) })
+    writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><head></head><body><h1>fixture</h1></body></html>')
+    const f = fixture()
+    const { cookie } = await f.pair()
+    expect((await f.remote('/html-preview/missing/index.html', undefined, cookie)).status).toBe(404)
+    const token = issueWorkspacePreviewGrant({ sessionId: 's', canonicalRoot: dir })
+    // The sandboxed iframe is an opaque origin (`Origin: null`) and carries no
+    // device cookie; the path grant is the authorization.
+    const response = await fetch(`${f.base}/html-preview/${token}/index.html`, { headers: { Origin: 'null' }, redirect: 'manual' })
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('<h1>fixture</h1>')
+    expect(response.headers.get('content-security-policy')).toContain('sandbox allow-scripts')
+    expect(response.headers.get('access-control-allow-origin')).toBe('*')
+    expect(response.headers.get('x-frame-options')).toBeNull()
+    expect((await fetch(`${f.base}/html-preview/${token}/index.html`, { method: 'POST', headers: { Origin: 'null' } })).status).toBe(405)
+    clearWorkspacePreviewGrantsForTests()
+    expect((await f.remote(`/html-preview/${token}/index.html`, undefined, cookie)).status).toBe(404)
   })
 })
 

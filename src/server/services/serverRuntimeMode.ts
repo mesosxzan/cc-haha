@@ -23,6 +23,7 @@ export type ServerCapabilities = {
   localOpenWith: boolean
   computerUse: boolean
   workspaceBrowserBridge: boolean
+  workspaceEdit: boolean
 }
 
 export type ServerHostInfo = {
@@ -147,5 +148,6 @@ export function getServerCapabilities(options?: {
     localOpenWith: isLocal,
     computerUse: isLocal && (process.platform === 'darwin' || process.platform === 'win32' || Boolean(env.DISPLAY || env.WAYLAND_DISPLAY)),
     workspaceBrowserBridge: isLocal && hasBrowserBridge,
+    workspaceEdit: true,
   }
 }

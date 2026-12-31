@@ -40,6 +40,7 @@ const DEFAULT_LOCAL_CAPABILITIES: ServerCapabilitiesResponse = {
   localOpenWith: true,
   computerUse: true,
   workspaceBrowserBridge: true,
+  workspaceEdit: true,
 }
 
 const DEFAULT_REMOTE_CAPABILITIES: ServerCapabilitiesResponse = {
@@ -53,6 +54,7 @@ const DEFAULT_REMOTE_CAPABILITIES: ServerCapabilitiesResponse = {
   localOpenWith: false,
   computerUse: false,
   workspaceBrowserBridge: false,
+  workspaceEdit: false,
 }
 
 type ConnectionStatus = 'idle' | 'connecting' | 'online' | 'error'

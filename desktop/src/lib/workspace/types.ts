@@ -92,6 +92,25 @@ export type WorkspaceFileTab = WorkspaceTabBase & {
   reveal?: WorkspaceReveal
 }
 
+/**
+ * A directory listing opened from a file-path breadcrumb. Runtime-only: it is
+ * deliberately not serialized into the persisted tab snapshot, so adding it
+ * does not change the stored workspace shape.
+ */
+export type WorkspaceDirectoryTab = WorkspaceTabBase & {
+  kind: 'directory'
+  dock: 'side'
+  /** Workspace-relative directory path; `''` is the workspace root. */
+  path: string
+}
+
+export function normalizeWorkspaceDirectoryPath(rawPath: string): string {
+  return rawPath
+    .replaceAll('\\', '/')
+    .replace(/^(?:\.\/)+/, '')
+    .replace(/\/+$/, '')
+}
+
 export type WorkspaceBrowserTab = WorkspaceTabBase & {
   kind: 'browser'
   dock: 'side'
@@ -187,6 +206,7 @@ export type WorkspaceTab =
   | WorkspaceBackgroundTaskTab
   | WorkspaceSubagentTab
   | WorkspaceFileTab
+  | WorkspaceDirectoryTab
   | WorkspaceBrowserTab
   | WorkspaceRemoteBrowserTab
   | WorkspaceReviewTab
@@ -212,6 +232,10 @@ export type WorkspaceTarget =
       kind: 'file'
       path: string
       reveal?: { line: number; column?: number }
+    }
+  | {
+      kind: 'directory'
+      path: string
     }
   | {
       kind: 'browser'
@@ -310,6 +334,10 @@ export function isRemoteBrowserTab(tab: WorkspaceTab): tab is WorkspaceRemoteBro
 
 export function isFileTab(tab: WorkspaceTab): tab is WorkspaceFileTab {
   return tab.kind === 'file'
+}
+
+export function isDirectoryTab(tab: WorkspaceTab): tab is WorkspaceDirectoryTab {
+  return tab.kind === 'directory'
 }
 
 export function isReviewTab(tab: WorkspaceTab): tab is WorkspaceReviewTab {

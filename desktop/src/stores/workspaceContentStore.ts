@@ -6,6 +6,7 @@ import {
   type WorkspaceTreeResult,
 } from '../api/sessions'
 import { forgetDocumentBlobs } from '../lib/workspace/documentBlobCache'
+import { useWorkspaceEditorStore } from './workspaceEditorStore'
 
 /**
  * Layer 2 of the workspace: content data.
@@ -43,6 +44,8 @@ export type WorkspaceFileEntry = {
   language?: string
   size?: number
   truncated?: boolean
+  editable?: boolean
+  editBlockedReason?: NonNullable<WorkspaceReadFileResult['editBlockedReason']>
   error?: string
   /** Set when a refresh failed while a good payload is still on screen. */
   refreshError?: string | null
@@ -97,6 +100,8 @@ type WorkspaceContentStore = {
 
   loadStatus: (sessionId: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<void>
   loadFile: (sessionId: string, path: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<void>
+  /** Record a successful save without re-fetching the file as JSON. */
+  applySavedFile: (sessionId: string, path: string, saved: { content: string; version: string; size: number }) => void
   loadTree: (sessionId: string, path?: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<void>
   toggleDirectory: (sessionId: string, path: string) => Promise<void>
   /** Drop caches for paths a watcher reported as changed, keeping tree shape. */
@@ -278,12 +283,21 @@ export const useWorkspaceContentStore = create<WorkspaceContentStore>((set, get)
               language: result.language,
               size: result.size,
               truncated: result.truncated,
+              editable: result.editable,
+              editBlockedReason: result.editBlockedReason,
               error: result.error,
               refreshError: null,
             },
           },
         }
       })
+      useWorkspaceEditorStore.getState().syncFromDisk(sessionId, path, result.state === 'ok' && result.previewType === 'text'
+        ? {
+            content: result.content ?? '',
+            version: result.version ?? '',
+            editable: result.editable === true,
+          }
+        : { content: '', version: '', editable: false })
     } catch (error) {
       if (options?.signal?.aborted || !isCurrent(fileRequests, entryKey, request)) return
       const message = error instanceof Error ? error.message : 'Failed to read file'
@@ -311,6 +325,32 @@ export const useWorkspaceContentStore = create<WorkspaceContentStore>((set, get)
       }
       finishRequest(fileRequests, entryKey, request)
     }
+  },
+
+  applySavedFile: (sessionId, path, saved) => {
+    const entryKey = key(sessionId, path)
+    set((state) => {
+      const current = state.filesByKey[entryKey]
+      if (!current) return state
+      return {
+        filesByKey: {
+          ...state.filesByKey,
+          [entryKey]: {
+            ...current,
+            state: 'ok',
+            previewType: 'text',
+            content: saved.content,
+            version: saved.version,
+            size: saved.size,
+            truncated: false,
+            editable: true,
+            editBlockedReason: undefined,
+            error: undefined,
+            refreshError: null,
+          },
+        },
+      }
+    })
   },
 
   loadTree: async (sessionId, path = '', options) => {

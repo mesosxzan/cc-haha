@@ -96,6 +96,23 @@ afterEach(() => {
 })
 
 describe('WorkspaceFileTreePane', () => {
+  it('expands, loads and highlights the directory selected by a directory view', async () => {
+    render(
+      <WorkspaceFileTreePane
+        sessionId={SESSION}
+        selectedPath={null}
+        selectedDirectoryPath="src"
+        onOpen={vi.fn()}
+      />,
+    )
+
+    await screen.findByTestId('workspace-tree-row-src')
+    await screen.findByTestId('workspace-tree-row-src/adapters.ts')
+    const row = screen.getByTestId('workspace-tree-row-src')
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    expect(row).toHaveAttribute('aria-selected', 'true')
+    expect(useWorkspaceContentStore.getState().isExpanded(SESSION, 'src')).toBe(true)
+  })
   it.each(['create', 'rename', 'delete'] as const)('refreshes a restored filter after a watched %s when the file parent has no cached listing', async change => {
     const file = '/repo/large/zz-last.txt'
     const base = { name: 'zz-last.txt', path: 'large/zz-last.txt', isDirectory: false }

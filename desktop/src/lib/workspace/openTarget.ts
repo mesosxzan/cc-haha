@@ -112,6 +112,17 @@ export const workspaceOpen = {
       ...(options?.origin ? { origin: options.origin } : {}),
     })
   },
+  directory(sessionId: string, path: string, options?: {
+    background?: boolean
+    origin?: WorkspaceOrigin
+  }) {
+    return openWorkspaceTarget({
+      sessionId,
+      target: { kind: 'directory', path },
+      ...(options?.background ? { background: true } : {}),
+      ...(options?.origin ? { origin: options.origin } : {}),
+    })
+  },
   browser(sessionId: string, url?: string, options?: {
     background?: boolean
     origin?: WorkspaceOrigin

@@ -10,8 +10,10 @@ import { FocusedRequests } from '../core/focusedRequests'
 import { useFocusedResource } from '../core/useFocusedResource'
 import { shareFocusedWorkspaceFile } from '../core/workspaceShare'
 import { downloadWorkspaceFile, type DownloadFetch } from '../core/workspaceDownload'
+import { htmlPreviewGrant, htmlPreviewUrl } from '../core/workspaceHtmlPreview'
 import { fetchCredentials } from '../state/api'
 import { saveInBrowser } from '../ui/files/browserDownload'
+import { HtmlPreviewFrame } from '../ui/files/HtmlPreviewFrame'
 import {
   errorMessage,
   formatBytes,
@@ -43,9 +45,15 @@ type WorkspaceFile = {
   size?: number
   truncated?: boolean
   error?: string
+  /** HTML 文件：短时 grant，授权 /html-preview/<token>/<entry> 及其相对资源。 */
+  htmlPreviewToken?: string
+  htmlPreviewEntry?: string
 }
 
-/** 只读文件预览：文本带行号和轻量高亮，图片按比例显示，其他格式请到电脑上打开。 */
+/**
+ * 只读文件预览：文本带行号和轻量高亮，图片按比例显示；web 页面里 HTML 文件
+ * 用 sandbox iframe 渲染（可切回源码），其他格式请到电脑上打开。
+ */
 export default function FilePreview() {
   const { id, host, path } = useLocalSearchParams<{ id: string; host: string; path: string }>()
   return <FilePage key={`${host}:${id}:${path}`} hostId={host} id={id} path={path ?? ''} />
@@ -71,6 +79,7 @@ function FilePage({ hostId, id, path }: { hostId: string; id: string; path: stri
   const [transfers] = useState(() => new FocusedRequests())
   const [sharing, setSharing] = useState(false)
   const [shareError, setShareError] = useState('')
+  const [showSource, setShowSource] = useState(false)
   useFocusEffect(
     useCallback(() => {
       transfers.focus()
@@ -134,11 +143,17 @@ function FilePage({ hostId, id, path }: { hostId: string; id: string; path: stri
   const size = file?.state === 'ok' || (file?.size ?? 0) > 0 ? formatBytes(file?.size) : ''
   const error = connectionError || resource.error || shareError
   const fallback = file ? previewFallback(file) : null
+  // HTML 只在 web 页面里渲染：原生 App 没有 iframe，继续用源码视图。
+  const htmlGrant = Platform.OS === 'web' ? htmlPreviewGrant(file, name) : null
+  const htmlPreviewSrc =
+    htmlGrant && host?.url ? htmlPreviewUrl(host.url, htmlGrant.token, htmlGrant.entry) : null
 
   let body: ReactNode
   if (!file) body = error ? null : <Loading />
   else if (fallback)
     body = <EmptyState icon="file" title={fallback.title} detail={fallback.detail} />
+  else if (htmlPreviewSrc && !showSource)
+    body = <HtmlPreviewFrame src={htmlPreviewSrc} title={name || 'HTML 预览'} />
   else if (file.previewType === 'image' && file.dataUrl)
     body = (
       <View style={{ flex: 1, padding: 16 }}>
@@ -165,24 +180,35 @@ function FilePage({ hostId, id, path }: { hostId: string; id: string; path: stri
         ) : undefined
       }
       right={
-        sharing ? (
-          <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-            <Spinner size={18} color={colors.ink2} track={colors.fill} />
-          </View>
-        ) : (
-          <IconButton
-            icon="share"
-            label={Platform.OS === 'web' ? '下载文件' : '存储或分享文件'}
-            iconSize={20}
-            color={colors.ink2}
-            disabled={!host || credential === undefined}
-            onPress={() => void shareFile()}
-          />
-        )
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {htmlPreviewSrc ? (
+            <IconButton
+              icon={showSource ? 'globe' : 'file'}
+              label={showSource ? '渲染页面' : '查看源码'}
+              iconSize={20}
+              color={colors.ink2}
+              onPress={() => setShowSource((value) => !value)}
+            />
+          ) : null}
+          {sharing ? (
+            <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Spinner size={18} color={colors.ink2} track={colors.fill} />
+            </View>
+          ) : (
+            <IconButton
+              icon="share"
+              label={Platform.OS === 'web' ? '下载文件' : '存储或分享文件'}
+              iconSize={20}
+              color={colors.ink2}
+              disabled={!host || credential === undefined}
+              onPress={() => void shareFile()}
+            />
+          )}
+        </View>
       }
     >
       {error ? <InlineError text={error} style={{ margin: 16, marginBottom: file ? 0 : 16 }} /> : null}
-      {file?.truncated ? (
+      {file?.truncated && (!htmlPreviewSrc || showSource) ? (
         <Callout style={{ marginHorizontal: 16, marginTop: 12 }}>文件较大，只显示前面一部分。</Callout>
       ) : null}
       {body}

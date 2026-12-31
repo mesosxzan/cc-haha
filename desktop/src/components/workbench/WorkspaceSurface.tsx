@@ -13,6 +13,7 @@ import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { discardNavigatedBrowserSelections, handleBrowserSelectionEvent } from '../../lib/workspace/browserSelections'
 import { useWorkspaceBrowserStore } from '../../stores/workspaceBrowserStore'
 import { useWorkspaceContentStore } from '../../stores/workspaceContentStore'
+import { useWorkspaceEditorStore, unsavedEditPaths } from '../../stores/workspaceEditorStore'
 import { openWorkspaceTarget, workspaceOpen } from '../../lib/workspace/openTarget'
 import { getDesktopHost } from '../../lib/desktopHost'
 import { subscribeWorkspaceBrowserEvents, workspaceBrowserHost } from '../../lib/workspace/browserHost'
@@ -33,6 +34,7 @@ import { WorkspaceSubagentTab } from './WorkspaceSubagentTab'
 import { WorkspaceTerminalTab } from './WorkspaceTerminalTab'
 import { useWorkspaceFileWatch } from '@/lib/workspace/useWorkspaceFileWatch'
 import { WorkspaceFileTab } from './WorkspaceFileTab'
+import { WorkspaceDirectoryTab } from './WorkspaceDirectoryTab'
 import { WorkspaceReviewTab } from './WorkspaceReviewTab'
 
 export type WorkspaceSurfaceProps = {
@@ -70,7 +72,13 @@ export function WorkspaceSurface({
   const t = useTranslation()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [pendingClose, setPendingClose] = useState<{ sessionId: string; tabId: string; scope: WorkspaceCloseScope } | null>(null)
+  const [pendingClose, setPendingClose] = useState<{
+    sessionId: string
+    tabId: string
+    scope: WorkspaceCloseScope
+    sideChat: boolean
+    dirtyPaths: string[]
+  } | null>(null)
   const menuId = useId()
   const initialMenuFocus = useRef<'first' | 'last'>('first')
   const pendingMenuSelection = useRef<WorkspaceTabKind | null>(null)
@@ -99,6 +107,18 @@ export function WorkspaceSurface({
   const remoteHostName = useServerConnectionStore((state) => state.hostInfo?.hostname ?? null)
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null
+
+  const openFilePaths = tabs.flatMap((tab) => tab.kind === 'file' && tab.path ? [tab.path] : [])
+  const openFilePathsKey = openFilePaths.join('\u0000')
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (unsavedEditPaths(sessionId, openFilePathsKey ? openFilePathsKey.split('\u0000') : []).length === 0) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [openFilePathsKey, sessionId])
 
   useEffect(() => {
     // A chooser belongs to the dock and task where it was opened. A reused
@@ -189,7 +209,7 @@ export function WorkspaceSurface({
     const request = (event: Event) => {
       const detail = (event as CustomEvent<{ sessionId: string; tabId: string }>).detail
       if (detail?.sessionId === sessionId && tabs.some(tab => tab.id === detail.tabId && tab.kind === 'side-chat')) {
-        setPendingClose({ sessionId, tabId: detail.tabId, scope: 'current' })
+        setPendingClose({ sessionId, tabId: detail.tabId, scope: 'current', sideChat: true, dirtyPaths: [] })
       }
     }
     window.addEventListener('workspace-close-request', request)
@@ -201,8 +221,13 @@ export function WorkspaceSurface({
     const affected = tabs.filter((tab, position) => scope === 'all' ||
       (scope === 'current' && tab.id === tabId) || (scope === 'others' && tab.id !== tabId) ||
       (scope === 'left' && position < index) || (scope === 'right' && position > index))
-    if (affected.some(tab => tab.kind === 'side-chat')) {
-      setPendingClose({ sessionId, tabId, scope })
+    const sideChat = affected.some(tab => tab.kind === 'side-chat')
+    const dirtyPaths = unsavedEditPaths(
+      sessionId,
+      affected.flatMap((tab) => tab.kind === 'file' && tab.path ? [tab.path] : []),
+    )
+    if (sideChat || dirtyPaths.length > 0) {
+      setPendingClose({ sessionId, tabId, scope, sideChat, dirtyPaths })
       return
     }
     useWorkspaceStore.getState().closeTabs(sessionId, tabId, scope)
@@ -280,6 +305,8 @@ export function WorkspaceSurface({
           <WorkspaceTerminalTab sessionId={sessionId} tab={activeTab} active={visible} />
         ) : activeTab.kind === 'file' ? (
           <WorkspaceFileTab sessionId={sessionId} tab={activeTab} />
+        ) : activeTab.kind === 'directory' ? (
+          <WorkspaceDirectoryTab sessionId={sessionId} tab={activeTab} />
         ) : (
           <WorkspaceReviewTab
             active={visible}
@@ -289,13 +316,29 @@ export function WorkspaceSurface({
           />
         )}
       </div>
-      <ConfirmDialog open={Boolean(pendingClose && pendingClose.sessionId === sessionId && visible)}
-        title={t('sideChat.closeTitle')} body={t('sideChat.closeBody')}
-        confirmLabel={t('common.close')} cancelLabel={t('common.cancel')}
-        onClose={() => setPendingClose(null)} onConfirm={() => {
-          if (pendingClose) useWorkspaceStore.getState().closeTabs(pendingClose.sessionId, pendingClose.tabId, pendingClose.scope)
+      <ConfirmDialog
+        open={Boolean(pendingClose && pendingClose.sessionId === sessionId && visible)}
+        title={pendingClose && pendingClose.dirtyPaths.length > 0
+          ? t('workspace.editor.closeTitle')
+          : t('sideChat.closeTitle')}
+        body={pendingClose && pendingClose.dirtyPaths.length > 0
+          ? t('workspace.editor.closeBody', { count: pendingClose.dirtyPaths.length })
+          : t('sideChat.closeBody')}
+        confirmLabel={pendingClose && pendingClose.dirtyPaths.length > 0
+          ? t('workspace.editor.closeDiscard')
+          : t('common.close')}
+        cancelLabel={t('common.cancel')}
+        onClose={() => setPendingClose(null)}
+        onConfirm={() => {
+          if (pendingClose) {
+            for (const dirtyPath of pendingClose.dirtyPaths) {
+              useWorkspaceEditorStore.getState().discardDraft(pendingClose.sessionId, dirtyPath)
+            }
+            useWorkspaceStore.getState().closeTabs(pendingClose.sessionId, pendingClose.tabId, pendingClose.scope)
+          }
           setPendingClose(null)
-        }} />
+        }}
+      />
       {menuOpen && visible ? (
         <WorkspaceAddMenu
           id={menuId}
