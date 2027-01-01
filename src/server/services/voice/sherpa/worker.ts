@@ -4,6 +4,11 @@
  * synchronous, so requests are naturally serialized. Nothing here may import
  * server modules; in the compiled desktop app this file is reached through
  * `claude-sidecar --voice-worker`.
+ *
+ * Besides the private `/transcribe` route it also speaks the OpenAI
+ * speech-to-text contract (`POST /v1/audio/transcriptions`), so the
+ * standalone entry (`standalone.ts`) can serve remote clients configured
+ * through the OpenAI-compatible voice provider.
  */
 import { timingSafeEqual } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
@@ -200,11 +205,76 @@ function reply(response: import('node:http').ServerResponse, status: number, bod
   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
 }
 
-/** Binds an ephemeral loopback listener. Model loading has already finished. */
+/** Extra headroom over `maxAudioBytes` for the multipart envelope of the OpenAI route. */
+const MULTIPART_SLACK_BYTES = 65_536
+
+const OPENAI_TRANSCRIPTION_PATHS = new Set(['/v1/audio/transcriptions', '/audio/transcriptions'])
+
+function errorReply(response: import('node:http').ServerResponse, status: number, message: string): void {
+  reply(response, status, { error: message, code: 'invalid-input' })
+}
+
+/**
+ * Serve the OpenAI speech-to-text contract: multipart form with `file`
+ * (audio), `model` (recorded but not selected here), optional `language` and
+ * `response_format` (`json` default, `text`). Same auth as the private route.
+ */
+async function handleOpenAITranscription(
+  request: import('node:http').IncomingMessage,
+  response: import('node:http').ServerResponse,
+  maxAudioBytes: number,
+  transcribe: (wav: Uint8Array, language: string) => WorkerTranscript,
+): Promise<void> {
+  const chunks: Buffer[] = []
+  for await (const chunk of request) chunks.push(chunk as Buffer)
+  const body = Buffer.concat(chunks)
+  let form: FormData
+  try {
+    form = await new Response(body, {
+      headers: { 'content-type': String(request.headers['content-type'] ?? '') },
+    }).formData()
+  } catch {
+    errorReply(response, 400, 'Expected a multipart form with a file field')
+    return
+  }
+  const file = form.get('file')
+  if (!(file instanceof Blob) || file.size < 46) {
+    errorReply(response, 400, 'Expected a multipart form with a file field')
+    return
+  }
+  if (file.size > maxAudioBytes) {
+    reply(response, 413, { error: 'Invalid speech audio size' })
+    return
+  }
+  const language = String(form.get('language') ?? 'auto')
+  try {
+    const transcript = transcribe(new Uint8Array(await file.arrayBuffer()), language)
+    if (form.get('response_format') === 'text') {
+      response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(transcript.text)
+      return
+    }
+    // The OpenAI contract answers with `text` alone; the private route keeps the full WorkerTranscript.
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ text: transcript.text }))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    reply(response, error instanceof InvalidInput ? 400 : 500, {
+      error: message,
+      ...(error instanceof InvalidInput ? { code: 'invalid-input' as const } : {}),
+    })
+  }
+}
+
+/**
+ * Binds a listener — by default an ephemeral loopback one, which is what the
+ * spawning server needs. `bind` relaxes this for the standalone service so
+ * recognition can run on its own machine (`standalone.ts`).
+ * Model loading has already finished.
+ */
 export async function startWorkerServer(
   token: string,
   maxAudioBytes: number,
   transcribe: (wav: Uint8Array, language: string) => WorkerTranscript,
+  bind: { host?: string; port?: number } = {},
 ): Promise<{ server: Server; port: number }> {
   const expected = Buffer.from(`Bearer ${token}`)
   const server = createServer((request, response) => {
@@ -215,7 +285,22 @@ export async function startWorkerServer(
       return
     }
     const url = new URL(request.url ?? '/', 'http://localhost')
-    if (request.method !== 'POST' || url.pathname !== '/transcribe') {
+    if (request.method !== 'POST') {
+      request.resume()
+      reply(response, 404, { error: 'Unknown endpoint' })
+      return
+    }
+    if (OPENAI_TRANSCRIPTION_PATHS.has(url.pathname)) {
+      const length = Number(request.headers['content-length'])
+      if (!Number.isSafeInteger(length) || length < 100 || length > maxAudioBytes + MULTIPART_SLACK_BYTES) {
+        request.resume()
+        reply(response, 413, { error: 'Invalid speech audio size', code: 'invalid-input' })
+        return
+      }
+      void handleOpenAITranscription(request, response, maxAudioBytes, transcribe)
+      return
+    }
+    if (url.pathname !== '/transcribe') {
       request.resume()
       reply(response, 404, { error: 'Unknown endpoint' })
       return
@@ -242,7 +327,7 @@ export async function startWorkerServer(
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(bind.port ?? 0, bind.host ?? '127.0.0.1', () => {
       server.off('error', reject)
       resolve()
     })
@@ -250,15 +335,8 @@ export async function startWorkerServer(
   return { server, port: (server.address() as { port: number }).port }
 }
 
-function readConfig(env: NodeJS.ProcessEnv): { config: WorkerConfig; token: string } {
-  const raw = env[WORKER_CONFIG_ENV]
-  const token = env[WORKER_TOKEN_ENV]
-  delete env[WORKER_CONFIG_ENV]
-  delete env[WORKER_TOKEN_ENV]
-  if (!raw || !token || !/^[A-Za-z0-9_-]{32,}$/.test(token)) {
-    throw new Error('Voice worker was started without its configuration')
-  }
-  const config = JSON.parse(raw) as WorkerConfig
+/** Rejects a config that the transcription path would fail on later. Shared with the standalone service. */
+export function validateWorkerConfig(config: WorkerConfig): void {
   for (const key of ['runtimeRoot', 'vad'] as const) {
     if (typeof config[key] !== 'string' || !config[key]) throw new Error(`Voice worker config is missing ${key}`)
   }
@@ -270,6 +348,20 @@ function readConfig(env: NodeJS.ProcessEnv): { config: WorkerConfig; token: stri
   for (const key of WORKER_MODEL_FILES[engine as WorkerEngine]) {
     if (typeof model[key] !== 'string' || !model[key]) throw new Error(`Voice worker config is missing model.${key}`)
   }
+}
+
+export const WORKER_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,}$/
+
+function readConfig(env: NodeJS.ProcessEnv): { config: WorkerConfig; token: string } {
+  const raw = env[WORKER_CONFIG_ENV]
+  const token = env[WORKER_TOKEN_ENV]
+  delete env[WORKER_CONFIG_ENV]
+  delete env[WORKER_TOKEN_ENV]
+  if (!raw || !token || !WORKER_TOKEN_PATTERN.test(token)) {
+    throw new Error('Voice worker was started without its configuration')
+  }
+  const config = JSON.parse(raw) as WorkerConfig
+  validateWorkerConfig(config)
   return { config, token }
 }
 

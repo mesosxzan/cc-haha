@@ -215,6 +215,29 @@ export interface VoiceHistorySuggestions {
   seconds: number
 }
 
+export type VoiceRemoteServiceKind = 'openai-compatible' | 'deployed' | 'dashscope'
+
+/** Remote speech service as the settings UI sees it: never includes the API key. */
+export interface VoiceRemoteService {
+  id: string
+  kind: VoiceRemoteServiceKind
+  name: string
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+  timeoutMs?: number
+}
+
+/** Create / replace payload; an omitted or empty apiKey keeps the stored key on update. */
+export interface VoiceRemoteServiceInput {
+  kind: VoiceRemoteServiceKind
+  name: string
+  baseUrl: string
+  model?: string
+  apiKey?: string
+  timeoutMs?: number
+}
+
 export type VoiceErrorCode =
   | 'voice/invalid-audio'
   | 'voice/not-ready'

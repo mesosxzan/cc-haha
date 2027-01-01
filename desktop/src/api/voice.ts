@@ -188,6 +188,29 @@ export type VoiceHistorySuggestions = {
   seconds: number
 }
 
+export type VoiceRemoteServiceKind = 'openai-compatible' | 'deployed' | 'dashscope'
+
+/** Remote speech service as the settings UI sees it: never includes the API key. */
+export interface VoiceRemoteService {
+  id: string
+  kind: VoiceRemoteServiceKind
+  name: string
+  baseUrl: string
+  model: string
+  hasApiKey: boolean
+  timeoutMs?: number
+}
+
+/** Create / replace payload; an omitted or empty apiKey keeps the stored key on update. */
+export interface VoiceRemoteServiceInput {
+  kind: VoiceRemoteServiceKind
+  name: string
+  baseUrl: string
+  model?: string
+  apiKey?: string
+  timeoutMs?: number
+}
+
 export type VoiceErrorCode =
   | 'voice/invalid-audio'
   | 'voice/not-ready'
@@ -221,6 +244,18 @@ export const voiceApi = {
   /** Deletes downloaded runtime and models for a provider. */
   removeAssets: (providerId: string) =>
     api.delete<VoiceProviderStatus>(`/api/voice/providers/${encodeURIComponent(providerId)}/assets`),
+
+  /** Desktop-only: configured remote services without their API keys. */
+  remoteServices: () => api.get<{ services: VoiceRemoteService[] }>('/api/voice/remote-services'),
+
+  createRemoteService: (input: VoiceRemoteServiceInput) =>
+    api.post<{ service: VoiceRemoteService }>('/api/voice/remote-services', input),
+
+  updateRemoteService: (id: string, input: VoiceRemoteServiceInput) =>
+    api.put<{ service: VoiceRemoteService }>(`/api/voice/remote-services/${encodeURIComponent(id)}`, input),
+
+  deleteRemoteService: (id: string) =>
+    api.delete<{ services: VoiceRemoteService[] }>(`/api/voice/remote-services/${encodeURIComponent(id)}`),
 
   /** Uploads a 16 kHz mono PCM16 WAV as the raw request body. */
   async transcribe(

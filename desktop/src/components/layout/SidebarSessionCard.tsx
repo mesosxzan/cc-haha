@@ -2,8 +2,8 @@ import { Check, Ellipsis, Folder, GitBranch, GitFork, Info, Pin } from 'lucide-r
 import type { SessionGitPrStatus } from '@/api/sessions'
 import { ModelBrandIcon } from '@/components/composite/ModelBrandIcon'
 import { SessionScheduleMark } from '@/components/tasks/SessionScheduleMark'
+import { StatusDot } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/IconButton'
-import { Spinner } from '@/components/ui/Spinner'
 import { ANTIGRAVITY_ACP_PROVIDER_ID } from '@/constants/antigravityAcp'
 import { formatRelativeTime } from '@/lib/formatRelativeTime'
 import {
@@ -104,6 +104,23 @@ export function SidebarSessionCard({
     </span>
   ) : null
 
+  // Leading "in progress" marker: a pulsing info dot on the left edge of the
+  // row. Waiting on the user outranks running (a session parked on a
+  // permission card is not executing), so the attention badge owns that state.
+  // Ordered visually first but kept after the title in DOM so accessible names
+  // still lead with the thread title (see the task-variant comment below).
+  const runningMark = isRunning && !needsAttention ? (
+    <StatusDot
+      tone="info"
+      size="sm"
+      pulse
+      label={t('sidebar.sessionRunning')}
+      title={t('sidebar.sessionRunning')}
+      data-testid="sidebar-running-dot"
+      className="order-first"
+    />
+  ) : null
+
   const antigravityMark = isAntigravity ? (
     <span
       data-testid="sidebar-antigravity-badge"
@@ -140,18 +157,7 @@ export function SidebarSessionCard({
           </span>
         </span>
       ) : (
-        <>
-          {isRunning && (
-            <span
-              className="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center text-[var(--color-info)]"
-              aria-label={t('sidebar.sessionRunning')}
-              title={t('sidebar.sessionRunning')}
-            >
-              <Spinner size={12} />
-            </span>
-          )}
-          <span className="flex-shrink-0">{relativeTime}</span>
-        </>
+        <span className="flex-shrink-0">{relativeTime}</span>
       )}
     </span>
   )
@@ -265,6 +271,7 @@ export function SidebarSessionCard({
               <span className={`min-w-0 flex-1 truncate text-[13px] leading-[18px] ${isActive || isSelected ? 'font-medium' : ''}`}>
                 {title}
               </span>
+              {runningMark}
               {pinnedMark}
               {antigravityMark}
               <SessionScheduleMark sessionId={session.id} />
@@ -283,6 +290,7 @@ export function SidebarSessionCard({
               <span className="min-w-0 flex-1 truncate text-[13px] leading-[18px]">
                 {title}
               </span>
+              {runningMark}
               {pinnedMark}
               {antigravityMark}
               <SessionScheduleMark sessionId={session.id} />

@@ -4207,7 +4207,7 @@ describe('Sidebar', () => {
       expect(within(weekGroup).getByRole('button', { name: /Other Week Session/ })).toBeInTheDocument()
     })
 
-    it('carries the running spinner over when the bell is pressed mid-run', async () => {
+    it('carries the running indicator over when the bell is pressed mid-run', async () => {
       seedSessions()
       useSessionStore.setState({
         sessions: [
@@ -4234,10 +4234,10 @@ describe('Sidebar', () => {
 
       const runningGroup = screen.getByTestId('sidebar-task-group-running')
       const taskRow = within(runningGroup).getByRole('button', { name: /^Yesterday Session/ })
-      const spinner = within(taskRow).getByLabelText('Session running')
-      expect(spinner).toBeInTheDocument()
-      // 分组视图那边转的是同一个 spinner，不是另画一个静止图标。
-      expect(spinner.querySelector('svg')).toHaveClass('animate-spin')
+      const runningDot = within(taskRow).getByLabelText('Session running')
+      expect(runningDot).toBeInTheDocument()
+      // 分组视图那边是同一个脉冲小点，不是另画一个静止图标。
+      expect(runningDot).toHaveClass('animate-pulse-dot')
 
       const yesterdayGroup = screen.getByTestId('sidebar-task-group-yesterday')
       expect(within(yesterdayGroup).queryByRole('button', { name: /^Yesterday Session/ })).not.toBeInTheDocument()

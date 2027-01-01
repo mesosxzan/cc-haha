@@ -68,3 +68,44 @@ describe('default voice providers', () => {
     expect(result.target.providerId).toBe('injected')
   })
 })
+
+describe('default voice providers with an OpenAI-compatible endpoint', () => {
+  const remoteEnv = {
+    CC_HAHA_VOICE_OPENAI_BASE_URL: 'https://asr.internal.test/v1',
+    CC_HAHA_VOICE_OPENAI_MODEL: 'sensevoice',
+    CC_HAHA_VOICE_OPENAI_API_KEY: 'sk-secret-must-not-leak',
+  }
+
+  test('joins first in the catalog when configured, keeps the local models after', () => {
+    const ids = createDefaultProviders(remoteEnv).map(provider => provider.info.id)
+    expect(ids).toEqual(['openai-compatible', 'sensevoice-local', 'funasr-nano-local', 'qwen3-asr-local'])
+  })
+
+  test('leaves the local list untouched when unset or half-configured', () => {
+    expect(createDefaultProviders({}).map(p => p.info.id)).toEqual([
+      'sensevoice-local', 'funasr-nano-local', 'qwen3-asr-local',
+    ])
+    expect(createDefaultProviders({ CC_HAHA_VOICE_OPENAI_BASE_URL: 'https://x.test' }).map(p => p.info.id)).toEqual([
+      'sensevoice-local', 'funasr-nano-local', 'qwen3-asr-local',
+    ])
+  })
+
+  test('catalog reports the remote provider ready without download state, and never its secret', async () => {
+    const service = createVoiceService(createDefaultProviders(remoteEnv))
+    const catalog = await service.catalog()
+
+    const [remote, ...local] = catalog.providers
+    expect(remote!.info).toEqual({
+      id: 'openai-compatible',
+      name: 'OpenAI-compatible ASR',
+      location: 'cloud',
+      languages: ['auto', 'zh', 'en', 'ja', 'ko', 'yue'],
+    })
+    expect(remote!.preparation).toEqual({ phase: 'ready' })
+    expect(local.every(item => item.info.location === 'local')).toBe(true)
+    expect(catalog.supported).toBe(true)
+    // The base URL and API key stay server-side: neither appears anywhere in the catalog.
+    expect(JSON.stringify(catalog)).not.toContain('sk-secret-must-not-leak')
+    expect(JSON.stringify(catalog)).not.toContain('asr.internal.test')
+  })
+})

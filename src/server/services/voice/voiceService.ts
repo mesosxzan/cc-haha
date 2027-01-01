@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { ApiError } from '../../middleware/errorHandler.js'
 import {
   providerTextCompletion,
@@ -39,6 +40,14 @@ import {
 import { isVoiceDownloadSource, isVoiceLanguage } from './preferences.js'
 import type { VoicePreferencesStore } from './preferencesStore.js'
 import type { VoiceProviderRegistry } from './registry.js'
+import { createRemoteServiceProvider, toVoiceRemoteServiceView } from './remoteServices/provider.js'
+import {
+  MAX_VOICE_REMOTE_SERVICES,
+  MemoryVoiceRemoteServicesStore,
+  parseRemoteServiceInput,
+  type StoredVoiceRemoteService,
+  type VoiceRemoteServicesStore,
+} from './remoteServices/store.js'
 import {
   VOICE_LIMITS,
   type SpeechProvider,
@@ -52,6 +61,7 @@ import {
   type VoicePreferences,
   type VoicePreparationState,
   type VoiceProviderStatus,
+  type VoiceRemoteService,
   type VoiceTranscript,
 } from './types.js'
 import { FileVoiceVocabularyStore, type VoiceVocabularyStore } from './vocabulary/store.js'
@@ -70,6 +80,8 @@ export type VoiceServiceOptions = {
   vocabulary?: VoiceVocabularyStore
   /** Where chat history lives; defaults to the Claude config home and Codex home. */
   historyPaths?: () => HistoryPaths
+  /** User-configured remote services; defaults to an empty in-memory store. */
+  remoteServices?: VoiceRemoteServicesStore
 }
 
 /** Hard server-side limit on one correction; the composer gives up sooner (3 s). */
@@ -164,6 +176,8 @@ export class VoiceService {
   private readonly completeText: TextCompletion
   private readonly vocabularyStore: VoiceVocabularyStore
   private readonly historyPaths: () => HistoryPaths
+  private readonly remoteServicesStore: VoiceRemoteServicesStore
+  private remoteServicesLoaded: Promise<void> | null = null
 
   constructor(options: VoiceServiceOptions) {
     this.registry = options.registry
@@ -172,10 +186,79 @@ export class VoiceService {
     this.completeText = options.completeText ?? providerTextCompletion
     this.vocabularyStore = options.vocabulary ?? new FileVoiceVocabularyStore()
     this.historyPaths = options.historyPaths ?? defaultHistoryPaths
+    this.remoteServicesStore = options.remoteServices ?? new MemoryVoiceRemoteServicesStore()
   }
 
   get vocabulary(): VoiceVocabularyStore {
     return this.vocabularyStore
+  }
+
+  /** Loads stored remote services once; a broken file must not disable local models. */
+  private ensureRemoteServicesLoaded(): Promise<void> {
+    if (!this.remoteServicesLoaded) {
+      this.remoteServicesLoaded = (async () => {
+        try {
+          const records = await this.remoteServicesStore.list()
+          for (const record of records) this.registry.replace(createRemoteServiceProvider(record))
+        } catch (error) {
+          console.warn(`[voice] Loading configured remote services failed: ${describeError(error)}`)
+        }
+      })()
+    }
+    return this.remoteServicesLoaded
+  }
+
+  async listRemoteServices(): Promise<VoiceRemoteService[]> {
+    await this.ensureRemoteServicesLoaded()
+    return (await this.remoteServicesStore.list()).map(toVoiceRemoteServiceView)
+  }
+
+  async createRemoteService(input: unknown): Promise<VoiceRemoteService> {
+    await this.ensureRemoteServicesLoaded()
+    const fields = parseRemoteServiceInput(input)
+    const existing = await this.remoteServicesStore.list()
+    if (existing.length >= MAX_VOICE_REMOTE_SERVICES) {
+      throw ApiError.badRequest(`At most ${MAX_VOICE_REMOTE_SERVICES} remote voice services can be configured`)
+    }
+    const record: StoredVoiceRemoteService = {
+      id: `remote-${randomUUID()}`,
+      ...fields,
+      createdAt: new Date().toISOString(),
+    }
+    await this.remoteServicesStore.create(record)
+    this.registry.replace(createRemoteServiceProvider(record))
+    return toVoiceRemoteServiceView(record)
+  }
+
+  async updateRemoteService(id: string, input: unknown): Promise<VoiceRemoteService> {
+    await this.ensureRemoteServicesLoaded()
+    const records = await this.remoteServicesStore.list()
+    const existing = records.find(record => record.id === id)
+    if (!existing) throw ApiError.notFound(`Unknown remote voice service: ${id}`)
+    const fields = parseRemoteServiceInput(input, existing)
+    const updated = await this.remoteServicesStore.update(id, {
+      kind: fields.kind,
+      name: fields.name,
+      baseUrl: fields.baseUrl,
+      model: fields.model,
+      apiKey: fields.apiKey,
+      timeoutMs: fields.timeoutMs,
+    })
+    if (!updated) throw ApiError.notFound(`Unknown remote voice service: ${id}`)
+    this.registry.replace(createRemoteServiceProvider(updated))
+    return toVoiceRemoteServiceView(updated)
+  }
+
+  async deleteRemoteService(id: string): Promise<void> {
+    await this.ensureRemoteServicesLoaded()
+    const preferences = await this.preferences.read()
+    if (preferences.providerId === id) {
+      throw ApiError.conflict('Cannot delete the voice service currently in use; switch to another one first')
+    }
+    const removed = await this.remoteServicesStore.remove(id)
+    if (!removed) throw ApiError.notFound(`Unknown remote voice service: ${id}`)
+    this.registry.remove(id)
+    this.outcomes.delete(id)
   }
 
   private requireProvider(id: string): SpeechProvider {
@@ -203,6 +286,7 @@ export class VoiceService {
   }
 
   async catalog(): Promise<VoiceCatalog> {
+    await this.ensureRemoteServicesLoaded()
     const providers = await Promise.all(this.registry.list().map(provider => this.providerStatus(provider)))
     const preferences = await this.preferences.read()
     return {
@@ -217,10 +301,12 @@ export class VoiceService {
   }
 
   async status(providerId: string): Promise<VoiceProviderStatus> {
+    await this.ensureRemoteServicesLoaded()
     return this.providerStatus(this.requireProvider(providerId))
   }
 
   async updatePreferences(patch: unknown): Promise<VoicePreferences> {
+    await this.ensureRemoteServicesLoaded()
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       throw ApiError.badRequest('Voice preferences must be an object')
     }
@@ -471,6 +557,7 @@ export class VoiceService {
 
   /** Starts (or joins) the background download for a provider; returns immediately. */
   async prepare(providerId: string): Promise<VoiceProviderStatus> {
+    await this.ensureRemoteServicesLoaded()
     const provider = this.requireProvider(providerId)
     const preparation = provider.preparation
     if (!preparation || this.tasks.has(providerId)) {
@@ -536,6 +623,7 @@ export class VoiceService {
   }
 
   async cancel(providerId: string): Promise<VoiceProviderStatus> {
+    await this.ensureRemoteServicesLoaded()
     const provider = this.requireProvider(providerId)
     const task = this.tasks.get(providerId)
     if (task) {
@@ -552,6 +640,7 @@ export class VoiceService {
   }
 
   async removeAssets(providerId: string): Promise<VoiceProviderStatus> {
+    await this.ensureRemoteServicesLoaded()
     const provider = this.requireProvider(providerId)
     await this.cancel(providerId)
     await this.winding.get(providerId)
@@ -581,6 +670,7 @@ export class VoiceService {
     language: VoiceLanguage | undefined,
     signal: AbortSignal,
   ): Promise<VoiceTranscript> {
+    await this.ensureRemoteServicesLoaded()
     const preferences = await this.preferences.read()
     const provider = this.requireProvider(providerId ?? preferences.providerId)
     if (language !== undefined && !provider.info.languages.includes(language)) {

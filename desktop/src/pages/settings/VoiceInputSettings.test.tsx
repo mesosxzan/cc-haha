@@ -9,6 +9,7 @@ import type {
   VoicePreferences,
   VoicePreparationState,
   VoiceProviderStatus,
+  VoiceRemoteService,
   VoiceTranscript,
   VoiceVocabulary,
 } from '@/api/voice'
@@ -22,6 +23,10 @@ vi.mock('@/api/voice', () => ({
     cancelPrepare: vi.fn(),
     providerStatus: vi.fn(),
     removeAssets: vi.fn(),
+    remoteServices: vi.fn(),
+    createRemoteService: vi.fn(),
+    updateRemoteService: vi.fn(),
+    deleteRemoteService: vi.fn(),
     transcribe: vi.fn(),
     correct: vi.fn(),
     vocabulary: vi.fn(),
@@ -149,6 +154,13 @@ const modelRow = (id = 'sensevoice-local') => {
   return row
 }
 
+/** A remote service's row in the recognition list. */
+const remoteRow = (id: string) => {
+  const row = screen.getAllByTestId('voice-remote-service-row').find(element => element.dataset.provider === id)
+  if (!row) throw new Error(`no remote row for ${id}`)
+  return row
+}
+
 /** The library Dropdown: a trigger button, then a listbox of role=option rows once opened. */
 const trigger = (name: string) => screen.getByRole('button', { name })
 function openPicker(name: string) {
@@ -188,7 +200,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   useSettingsStore.setState({ locale: 'en' })
-  useVoiceInputStore.setState({ catalog: null, loading: false, error: null })
+  useVoiceInputStore.setState({ catalog: null, loading: false, error: null, remoteServices: [] })
+  api.remoteServices.mockResolvedValue({ services: [] })
   useVoiceVocabularyStore.setState({ vocabulary: null, loading: false, error: null })
   // Saved providers are already known, so the correction field never fetches.
   useProviderStore.setState({ providers: [KIMI], activeId: 'kimi', hasLoadedProviders: true, isLoading: false })
@@ -264,8 +277,8 @@ describe('VoiceInputSettings layout', () => {
       'Keyboard shortcut',
       'Transcription test',
     ])
-    // The header says recognition is local and correction sends only text.
-    expect(screen.getByText(/it sends the text, never the audio/)).toBeInTheDocument()
+    // The header offers local and remote services, and says correction sends only text.
+    expect(screen.getByText(/AI correction sends only text, never audio/)).toBeInTheDocument()
   })
 
   it('keeps the on switch and the model list in one card, with language and source under it', async () => {
@@ -304,7 +317,26 @@ describe('VoiceInputSettings recognition models', () => {
     await renderPage(catalog)
 
     expect(modelRow('future-local')).toHaveTextContent('Future ASRLocal recognition · about 10 MB')
-    expect(modelRow('cloud-asr')).not.toHaveTextContent('Local recognition')
+    expect(remoteRow('cloud-asr')).not.toHaveTextContent('Local recognition')
+    expect(remoteRow('cloud-asr')).toHaveTextContent('Environment')
+    expect(remoteRow('cloud-asr')).toHaveTextContent('Configured through server environment variables; read-only.')
+  })
+
+  it('shows an env-configured cloud model as available, picked, and read-only', async () => {
+    const catalog = threeModels()
+    catalog.providers.unshift(makeProvider(READY, { id: 'openai-compatible', name: 'OpenAI-compatible ASR', location: 'cloud', downloadBytes: undefined }))
+    catalog.preferences.providerId = 'openai-compatible'
+    await renderPage(catalog)
+
+    const row = remoteRow('openai-compatible')
+    const radio = within(row).getByRole('radio')
+    expect(radio).toBeEnabled()
+    expect(radio).toBeChecked()
+    expect(row).toHaveTextContent('Available')
+    expect(row).toHaveTextContent('Environment')
+    expect(row).not.toHaveTextContent('Downloaded')
+    // Nothing to download and no local assets; an env service cannot be edited here.
+    expect(within(row).queryAllByRole('button')).toHaveLength(0)
   })
 
   it('lets only a downloaded model be picked, and saves it with a language it supports', async () => {
@@ -503,19 +535,19 @@ describe('VoiceInputSettings recognition models', () => {
 describe('VoiceInputSettings preferences', () => {
   it('saves the enable switch and warns, without downloading, when the model is missing', async () => {
     await renderPage(makeCatalog(UNPREPARED))
-    expect(screen.queryByText(/Voice input is on, but the speech model is not downloaded yet/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Voice input is on, but the selected recognition method is not ready yet/)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('switch', { name: 'Enable voice input' }))
 
     await waitFor(() => expect(api.updatePreferences).toHaveBeenCalledWith({ enabled: true }))
-    expect(await screen.findByText(/Voice input is on, but the speech model is not downloaded yet/)).toBeInTheDocument()
+    expect(await screen.findByText(/Voice input is on, but the selected recognition method is not ready yet/)).toBeInTheDocument()
     expect(api.prepare).not.toHaveBeenCalled()
   })
 
   it('does not warn about a missing model once it is ready', async () => {
     await renderPage(makeCatalog(READY, { preferences: prefs({ enabled: true }) }))
     expect(screen.getByRole('switch', { name: 'Enable voice input' })).toBeChecked()
-    expect(screen.queryByText(/Voice input is on, but the speech model is not downloaded yet/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Voice input is on, but the selected recognition method is not ready yet/)).not.toBeInTheDocument()
   })
 
   it('shows a save failure instead of pretending the switch worked', async () => {
@@ -1235,5 +1267,256 @@ describe('VoiceInputSettings transcription test with AI correction', () => {
     expect(api.correct).not.toHaveBeenCalled()
     expect(screen.queryByTestId('voice-corrected')).toBeNull()
     await idle()
+  })
+})
+
+function makeRemote(overrides: Partial<VoiceRemoteService> = {}): VoiceRemoteService {
+  return {
+    id: 'remote-1',
+    kind: 'openai-compatible',
+    name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'whisper-1',
+    hasApiKey: true,
+    ...overrides,
+  }
+}
+
+function makeRemoteProvider(service: VoiceRemoteService): VoiceProviderStatus {
+  return makeProvider(READY, {
+    id: service.id,
+    name: service.name,
+    location: 'cloud',
+    languages: ['auto', 'zh', 'en', 'ja', 'ko', 'yue'],
+    downloadBytes: undefined,
+  })
+}
+
+describe('VoiceInputSettings remote services', () => {
+  it('lists configured remote services with kind, summary and edit/delete controls', async () => {
+    const openai = makeRemote({ id: 'remote-openai', name: 'OpenAI' })
+    const worker = makeRemote({
+      id: 'remote-worker',
+      kind: 'deployed',
+      name: 'Office worker',
+      baseUrl: 'http://127.0.0.1:8787/v1',
+      model: 'self-hosted',
+    })
+    const catalog = threeModels()
+    catalog.providers.push(makeRemoteProvider(openai), makeRemoteProvider(worker))
+    catalog.preferences.providerId = openai.id
+    api.remoteServices.mockResolvedValue({ services: [openai, worker] })
+    await renderPage(catalog)
+
+    const activeRow = remoteRow(openai.id)
+    expect(activeRow).toHaveTextContent('OpenAI')
+    expect(activeRow).toHaveTextContent('OpenAI-compatible')
+    expect(activeRow).toHaveTextContent('https://api.openai.com/v1 · whisper-1')
+    expect(activeRow).toHaveTextContent('Audio is sent to this service.')
+    expect(activeRow).toHaveTextContent('Available')
+    expect(within(activeRow).getByRole('radio')).toBeChecked()
+    // Active service: editable, but deletion waits for a switch.
+    expect(within(activeRow).getByRole('button', { name: 'Edit OpenAI' })).toBeEnabled()
+    const activeDelete = within(activeRow).getByRole('button', { name: 'In use — switch to another service first' })
+    expect(activeDelete).toBeDisabled()
+
+    const workerRow = remoteRow(worker.id)
+    expect(workerRow).toHaveTextContent('Self-hosted')
+    expect(workerRow).toHaveTextContent('http://127.0.0.1:8787/v1 · Self-hosted worker · model chosen by the server')
+    expect(within(workerRow).getByRole('radio')).not.toBeChecked()
+    expect(within(workerRow).getByRole('button', { name: 'Delete Office worker' })).toBeEnabled()
+
+    fireEvent.click(within(workerRow).getByRole('radio'))
+    await waitFor(() => expect(api.updatePreferences).toHaveBeenCalledWith({ providerId: worker.id }))
+  })
+
+  it('adds a remote OpenAI-compatible service, refreshes the catalog and selects it', async () => {
+    const catalog = threeModels()
+    const created = makeRemote({
+      id: 'remote-created',
+      name: 'My ASR',
+      baseUrl: 'https://asr.test/v1',
+      model: 'whisper-1',
+      timeoutMs: 30_000,
+    })
+    api.catalog.mockImplementation(async () => catalog)
+    api.createRemoteService.mockImplementation(async () => {
+      catalog.providers.push(makeRemoteProvider(created))
+      return { service: created }
+    })
+    await renderPage(catalog)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote service' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add remote service' })
+    fireEvent.change(within(dialog).getByLabelText(/^Display name/), { target: { value: 'My ASR' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Service URL/), { target: { value: 'https://asr.test/v1' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Model/), { target: { value: 'whisper-1' } })
+    fireEvent.change(within(dialog).getByLabelText(/^API Key/), { target: { value: 'sk-new' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Timeout \(ms\)/), { target: { value: '30000' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.createRemoteService).toHaveBeenCalledWith({
+      kind: 'openai-compatible',
+      name: 'My ASR',
+      baseUrl: 'https://asr.test/v1',
+      model: 'whisper-1',
+      apiKey: 'sk-new',
+      timeoutMs: 30_000,
+    }))
+    await waitFor(() => expect(api.updatePreferences).toHaveBeenCalledWith({ providerId: 'remote-created' }))
+    expect(await screen.findByTestId('voice-remote-service-row')).toBeInTheDocument()
+    expect(remoteRow('remote-created')).toHaveTextContent('My ASR')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('adds a self-hosted service without sending a model field', async () => {
+    const catalog = threeModels()
+    const created = makeRemote({
+      id: 'remote-worker-new',
+      kind: 'deployed',
+      name: 'Lab worker',
+      baseUrl: 'http://127.0.0.1:8787/v1',
+      model: 'self-hosted',
+    })
+    api.catalog.mockImplementation(async () => catalog)
+    api.createRemoteService.mockImplementation(async () => {
+      catalog.providers.push(makeRemoteProvider(created))
+      return { service: created }
+    })
+    await renderPage(catalog)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote service' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add remote service' })
+    fireEvent.change(within(dialog).getByLabelText('Service type'), { target: { value: 'deployed' } })
+    expect(within(dialog).queryByLabelText(/^Model/)).not.toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText(/^Display name/), { target: { value: 'Lab worker' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Service URL/), { target: { value: 'http://127.0.0.1:8787/v1' } })
+    expect(within(dialog).getByLabelText(/^Access token/)).toBeRequired()
+    fireEvent.change(within(dialog).getByLabelText(/^Access token/), { target: { value: 'token-123' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.createRemoteService).toHaveBeenCalledWith({
+      kind: 'deployed',
+      name: 'Lab worker',
+      baseUrl: 'http://127.0.0.1:8787/v1',
+      apiKey: 'token-123',
+    }))
+  })
+
+  it('adds an Alibaba Cloud Bailian (dashscope) service with model and API key', async () => {
+    const catalog = threeModels()
+    const created = makeRemote({
+      id: 'remote-bailian',
+      kind: 'dashscope',
+      name: 'Bailian',
+      baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+      model: 'qwen-audio-3.0-asr-flash',
+    })
+    api.catalog.mockImplementation(async () => catalog)
+    api.createRemoteService.mockImplementation(async () => {
+      catalog.providers.push(makeRemoteProvider(created))
+      return { service: created }
+    })
+    await renderPage(catalog)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote service' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add remote service' })
+    fireEvent.change(within(dialog).getByLabelText('Service type'), { target: { value: 'dashscope' } })
+    expect(within(dialog).getByLabelText(/^Model/)).toBeRequired()
+    expect(within(dialog).getByLabelText(/^API Key/)).toBeRequired()
+    fireEvent.change(within(dialog).getByLabelText(/^Display name/), { target: { value: 'Bailian' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Service URL/), {
+      target: { value: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' },
+    })
+    fireEvent.change(within(dialog).getByLabelText(/^Model/), { target: { value: 'qwen-audio-3.0-asr-flash' } })
+    fireEvent.change(within(dialog).getByLabelText(/^API Key/), { target: { value: 'sk-ds' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.createRemoteService).toHaveBeenCalledWith({
+      kind: 'dashscope',
+      name: 'Bailian',
+      baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+      model: 'qwen-audio-3.0-asr-flash',
+      apiKey: 'sk-ds',
+    }))
+  })
+
+  it('validates the form locally before calling the API', async () => {
+    await renderPage(threeModels())
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote service' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add remote service' })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a display name.')
+
+    fireEvent.change(within(dialog).getByLabelText(/^Display name/), { target: { value: 'X' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Service URL/), { target: { value: 'not a url' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a valid http(s) service URL.')
+
+    fireEvent.change(within(dialog).getByLabelText(/^Service URL/), { target: { value: 'https://x.test/v1' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a model name.')
+
+    fireEvent.change(within(dialog).getByLabelText(/^Model/), { target: { value: 'whisper-1' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Timeout \(ms\)/), { target: { value: '10' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Timeout must be an integer between 1000 and 600000 ms.')
+
+    fireEvent.change(within(dialog).getByLabelText('Service type'), { target: { value: 'deployed' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Timeout \(ms\)/), { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter the access token.')
+    expect(api.createRemoteService).not.toHaveBeenCalled()
+  })
+
+  it('edits a service without resending its stored key', async () => {
+    const service = makeRemote({ id: 'remote-openai', name: 'OpenAI', timeoutMs: 30_000 })
+    const catalog = threeModels()
+    catalog.providers.push(makeRemoteProvider(service))
+    api.remoteServices.mockResolvedValue({ services: [service] })
+    api.catalog.mockImplementation(async () => catalog)
+    const updated = { ...service, name: 'Renamed', timeoutMs: undefined }
+    api.updateRemoteService.mockImplementation(async () => ({ service: updated }))
+    await renderPage(catalog)
+
+    fireEvent.click(within(remoteRow(service.id)).getByRole('button', { name: 'Edit OpenAI' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit remote service' })
+    expect(within(dialog).getByLabelText(/^Display name/)).toHaveValue('OpenAI')
+    expect(within(dialog).getByLabelText(/^Service URL/)).toHaveValue('https://api.openai.com/v1')
+    expect(within(dialog).getByLabelText(/^Model/)).toHaveValue('whisper-1')
+    expect(within(dialog).getByLabelText(/^API Key/)).toHaveValue('')
+    expect(within(dialog).getByLabelText(/^API Key/)).toHaveAttribute('placeholder', 'Saved; leave empty to keep the current key.')
+
+    fireEvent.change(within(dialog).getByLabelText(/^Display name/), { target: { value: 'Renamed' } })
+    fireEvent.change(within(dialog).getByLabelText(/^Timeout \(ms\)/), { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.updateRemoteService).toHaveBeenCalledWith('remote-openai', {
+      kind: 'openai-compatible',
+      name: 'Renamed',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'whisper-1',
+    }))
+  })
+
+  it('deletes an inactive remote service after confirmation', async () => {
+    const service = makeRemote({ id: 'remote-worker', kind: 'deployed', name: 'Office worker', baseUrl: 'http://127.0.0.1:8787/v1', model: 'self-hosted' })
+    const catalog = threeModels()
+    catalog.providers.push(makeRemoteProvider(service))
+    api.remoteServices.mockResolvedValue({ services: [service] })
+    api.catalog.mockImplementation(async () => catalog)
+    api.deleteRemoteService.mockImplementation(async () => {
+      catalog.providers = catalog.providers.filter(item => item.info.id !== service.id)
+      return { services: [] }
+    })
+    await renderPage(catalog)
+
+    fireEvent.click(within(remoteRow(service.id)).getByRole('button', { name: 'Delete Office worker' }))
+    expect(await screen.findByText('Delete Office worker?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(api.deleteRemoteService).toHaveBeenCalledWith('remote-worker'))
+    await waitFor(() => expect(screen.queryByTestId('voice-remote-service-row')).not.toBeInTheDocument())
   })
 })

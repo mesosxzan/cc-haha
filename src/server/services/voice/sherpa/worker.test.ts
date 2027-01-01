@@ -8,7 +8,7 @@ import { installFakeSherpa } from './__fixtures__/fakeSherpa.js'
 import { makeWav } from './__fixtures__/wav.js'
 import { FUNASR_NANO_MODEL, QWEN3_ASR_MODEL, SENSEVOICE_MODEL } from './models.js'
 import { WORKER_CONFIG_ENV, WORKER_TOKEN_ENV, type WorkerConfig, type WorkerModel } from './protocol.js'
-import { createTranscriber, splitSegment, type Sherpa } from './worker.js'
+import { createTranscriber, splitSegment, startWorkerServer, type Sherpa } from './worker.js'
 
 const workerMain = fileURLToPath(new URL('./workerMain.ts', import.meta.url))
 const token = 'a'.repeat(64)
@@ -361,5 +361,121 @@ describe('worker process', () => {
     const code = await new Promise<number | null>(resolve => child!.once('exit', c => resolve(c)))
     expect(code).toBe(1)
     expect(stderr()).toContain('without its configuration')
+  })
+})
+
+describe('startWorkerServer — OpenAI transcription route', () => {
+  const openAiToken = 'b'.repeat(64)
+  /** Echoes the language and payload size so assertions can see the parsed file. */
+  const stub = (wav: Uint8Array, language: string) => ({
+    text: `echo:${language}:${wav.byteLength}`,
+    audioSeconds: 1,
+    inferenceSeconds: 0,
+  })
+
+  async function withServer(
+    maxAudioBytes: number,
+    bind?: { host?: string; port?: number },
+  ): Promise<{ port: number; close: () => Promise<void> }> {
+    const { server, port } = await startWorkerServer(openAiToken, maxAudioBytes, stub, bind)
+    return {
+      port,
+      close: async () => {
+        await new Promise<void>(resolve => {
+          server.close(() => resolve())
+          server.closeIdleConnections()
+        })
+      },
+    }
+  }
+
+  const post = (port: number, path: string, body: FormData, token = openAiToken) =>
+    fetch(`http://127.0.0.1:${port}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body,
+    })
+
+  function speechForm(patch: (form: FormData) => void = () => {}) {
+    const form = new FormData()
+    form.append('file', new Blob([makeWav(1)], { type: 'audio/wav' }), 'speech.wav')
+    form.append('model', 'sensevoice')
+    patch(form)
+    return form
+  }
+
+  it('answers the OpenAI contract with { text } and honors the language field', async () => {
+    const { port, close } = await withServer(200_000)
+    try {
+      const response = await post(port, '/v1/audio/transcriptions', speechForm(f => f.append('language', 'zh')))
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ text: `echo:zh:${makeWav(1).length}` })
+    } finally { await close() }
+  })
+
+  it('defaults the language to auto when the field is absent', async () => {
+    const { port, close } = await withServer(200_000)
+    try {
+      const body = speechForm()
+      const response = await post(port, '/v1/audio/transcriptions', body)
+      expect(await response.json()).toEqual({ text: `echo:auto:${makeWav(1).length}` })
+    } finally { await close() }
+  })
+
+  it('supports response_format=text with a plain body', async () => {
+    const { port, close } = await withServer(200_000)
+    try {
+      const response = await post(port, '/audio/transcriptions', speechForm(f => f.append('response_format', 'text')))
+      expect(response.headers.get('content-type')).toContain('text/plain')
+      expect(await response.text()).toBe(`echo:auto:${makeWav(1).length}`)
+    } finally { await close() }
+  })
+
+  it('keeps the same Bearer auth on the new route', async () => {
+    const { port, close } = await withServer(200_000)
+    try {
+      const response = await post(port, '/v1/audio/transcriptions', speechForm(), 'wrong-token')
+      expect(response.status).toBe(401)
+    } finally { await close() }
+  })
+
+  it('rejects bodies without a file part and oversized audio', async () => {
+    const { port, close } = await withServer(200_000)
+    try {
+      const empty = new FormData()
+      empty.append('model', 'sensevoice')
+      expect((await post(port, '/v1/audio/transcriptions', empty)).status).toBe(400)
+
+      const huge = new FormData()
+      huge.append('file', new Blob([new Uint8Array(300_000)], { type: 'audio/wav' }), 'speech.wav')
+      expect((await post(port, '/v1/audio/transcriptions', huge)).status).toBe(413)
+    } finally { await close() }
+  })
+
+  it('still serves the private raw-body route and the ephemeral-loopback default', async () => {
+    const { port, close } = await withServer(200_000)
+    try {
+      const audio = makeWav(1)
+      const response = await fetch(`http://127.0.0.1:${port}/transcribe?language=ja`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${openAiToken}`, 'content-type': 'application/octet-stream' },
+        body: audio,
+      })
+      const body = await response.json()
+      expect(body.text).toBe(`echo:ja:${audio.length}`)
+      expect(body.audioSeconds).toBe(1)
+    } finally { await close() }
+  })
+
+  it('binds an explicit port when asked (standalone service mode)', async () => {
+    const probe = await withServer(200_000)
+    const chosen = probe.port
+    await probe.close()
+    const { port, close } = await withServer(200_000, { host: '127.0.0.1', port: chosen })
+    try {
+      expect(port).toBe(chosen)
+      const response = await post(port, '/v1/audio/transcriptions', speechForm())
+      expect(response.status).toBe(200)
+    } finally { await close() }
   })
 })

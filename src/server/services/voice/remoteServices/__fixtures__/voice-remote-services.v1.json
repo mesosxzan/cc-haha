@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "legacyNote": "preserve me",
+  "services": [
+    {
+      "id": "remote-legacy",
+      "kind": "openai-compatible",
+      "name": "Legacy OpenAI",
+      "baseUrl": "https://legacy.example/v1",
+      "model": "whisper-1",
+      "apiKey": "sk-legacy",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "legacyFlag": true
+    }
+  ]
+}

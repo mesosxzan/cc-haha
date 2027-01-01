@@ -55,6 +55,7 @@ describe('voice contract parity (server types.ts vs desktop api/voice.ts)', () =
     'VoiceVocabularySource',
     'VoiceHistorySourceId',
     'VoiceHistoryCategory',
+    'VoiceRemoteServiceKind',
   ])('%s has the same literals on both sides', name => {
     expect(literalUnion(desktopSource, name)).toEqual(literalUnion(serverSource, name))
   })
@@ -83,6 +84,8 @@ describe('voice contract parity (server types.ts vs desktop api/voice.ts)', () =
     'VoiceHistoryTerm',
     'VoiceHistoryGroup',
     'VoiceHistorySuggestions',
+    'VoiceRemoteService',
+    'VoiceRemoteServiceInput',
   ])('%s has the same fields and field types on both sides', name => {
     expect(objectFields(desktopSource, name)).toEqual(objectFields(serverSource, name))
   })
@@ -109,6 +112,8 @@ describe('voice contract parity (server types.ts vs desktop api/voice.ts)', () =
       "'/api/voice/vocabulary/suggestions/dismiss'",
       "'/api/voice/vocabulary/history/sources'",
       "'/api/voice/vocabulary/history/suggest'",
+      "'/api/voice/remote-services'",
+      '`/api/voice/remote-services/${',
     ]) {
       expect(desktopSource).toContain(route)
     }

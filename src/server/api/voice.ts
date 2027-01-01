@@ -17,6 +17,10 @@
  * POST   /api/voice/vocabulary/suggestions/dismiss — { term } stop suggesting a term
  * GET    /api/voice/vocabulary/history/sources  — which chat histories have recent sessions, and how many days back
  * POST   /api/voice/vocabulary/history/suggest  — { sources, providerId, modelId } local count of recent messages + model pick
+ * GET    /api/voice/remote-services             — configured remote services (API keys omitted)
+ * POST   /api/voice/remote-services             — add an OpenAI-compatible / self-hosted service
+ * PUT    /api/voice/remote-services/:id         — replace a service's config (empty apiKey keeps stored key)
+ * DELETE /api/voice/remote-services/:id         — remove a service (not while it is the active choice)
  *
  * Voice errors use `{ error: 'voice/...', message, reason? }` with 400/404/409/500/502.
  * Everything except catalog, provider status and transcribe is desktop-only
@@ -101,12 +105,52 @@ export async function handleVoiceApi(
       return await handleVocabulary(req, url, segments.slice(3), service)
     }
 
+    if (sub === 'remote-services') {
+      return await handleRemoteServices(req, segments.slice(3), service)
+    }
+
     throw ApiError.notFound(`Unknown voice endpoint: ${sub}`)
   } catch (error) {
     if (error instanceof VoiceServiceError) {
       return Response.json(error.toBody(), { status: error.status })
     }
     return errorResponse(error)
+  }
+}
+
+async function handleRemoteServices(
+  req: Request,
+  rest: string[],
+  service: VoiceService,
+): Promise<Response> {
+  if (rest.length === 0) {
+    if (req.method === 'GET') {
+      return Response.json({ services: await service.listRemoteServices() })
+    }
+    if (req.method === 'POST') {
+      const body = requireObject(await parseJsonBody(req))
+      return Response.json({ service: await service.createRemoteService(body) })
+    }
+    throw methodNotAllowed(req)
+  }
+  if (rest.length !== 1) throw ApiError.notFound('Unknown voice remote-services endpoint')
+  const id = decodeServiceId(rest[0]!)
+  if (req.method === 'PUT') {
+    const body = requireObject(await parseJsonBody(req))
+    return Response.json({ service: await service.updateRemoteService(id, body) })
+  }
+  if (req.method === 'DELETE') {
+    await service.deleteRemoteService(id)
+    return Response.json({ services: await service.listRemoteServices() })
+  }
+  throw methodNotAllowed(req)
+}
+
+function decodeServiceId(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    throw ApiError.notFound('Unknown remote voice service')
   }
 }
 

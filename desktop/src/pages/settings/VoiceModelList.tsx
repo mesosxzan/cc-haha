@@ -1,5 +1,5 @@
-import { useId, useState } from 'react'
-import { Check, Download, Trash2 } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
+import { Check, Download, Plus, Trash2 } from 'lucide-react'
 import type {
   VoiceCatalog,
   VoiceDownloadSource,
@@ -8,6 +8,7 @@ import type {
   VoicePreferences,
   VoicePreparationStep,
   VoiceProviderStatus,
+  VoiceRemoteService,
 } from '@/api/voice'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -30,6 +31,7 @@ import { useVoiceInputStore } from '@/stores/voiceInputStore'
 import type { NetworkProxyMode } from '@/types/settings'
 import { DEFAULT_VOICE_PROVIDER_ID, voiceModelCopy } from './voiceModelCopy'
 import { VoicePicker, VoiceSettingRow } from './VoiceSettingsControls'
+import { VoiceRemoteServiceDialog, VoiceRemoteServiceRow } from './VoiceRemoteServices'
 
 const STEP_KEYS: Record<VoicePreparationStep, TranslationKey> = {
   runtime: 'voice.settings.step.runtime',
@@ -97,12 +99,24 @@ export function VoiceModelList({ catalog }: { catalog: VoiceCatalog }) {
   const prepare = useVoiceInputStore(state => state.prepare)
   const cancelPrepare = useVoiceInputStore(state => state.cancelPrepare)
   const removeAssets = useVoiceInputStore(state => state.removeAssets)
+  const remoteServices = useVoiceInputStore(state => state.remoteServices)
+  const loadRemoteServices = useVoiceInputStore(state => state.loadRemoteServices)
+  const deleteRemoteService = useVoiceInputStore(state => state.deleteRemoteService)
   const networkProxy = useSettingsStore(state => state.network.proxy)
   const groupName = useId()
 
   const [saveFailed, setSaveFailed] = useState(false)
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [removeId, setRemoveId] = useState<string | null>(null)
+  const [remoteDialog, setRemoteDialog] = useState<{ service: VoiceRemoteService | null } | null>(null)
+  const [deletingRemote, setDeletingRemote] = useState<VoiceRemoteService | null>(null)
+  const [remoteDeleteError, setRemoteDeleteError] = useState<string | null>(null)
+  const [remoteDeleting, setRemoteDeleting] = useState(false)
+
+  useEffect(() => {
+    void loadRemoteServices()
+  }, [loadRemoteServices])
+  const remoteServicesById = new Map(remoteServices.map(service => [service.id, service]))
 
   const { preferences, providers } = catalog
   const active = providers.find(item => item.info.id === preferences.providerId) ?? providers[0]
@@ -160,6 +174,25 @@ export function VoiceModelList({ catalog }: { catalog: VoiceCatalog }) {
     }
   }
 
+  const handleRemoteSaved = async (saved: VoiceRemoteService, created: boolean) => {
+    // A freshly added service is what the user wants to use right away.
+    if (created) await savePreferences({ providerId: saved.id })
+  }
+
+  const confirmDeleteRemote = async () => {
+    if (!deletingRemote) return
+    setRemoteDeleting(true)
+    setRemoteDeleteError(null)
+    try {
+      await deleteRemoteService(deletingRemote.id)
+      setDeletingRemote(null)
+    } catch (error) {
+      setRemoteDeleteError(error instanceof Error && error.message ? error.message : t('voice.settings.remote.deleteFailed'))
+    } finally {
+      setRemoteDeleting(false)
+    }
+  }
+
   const proxyMode = networkProxy.mode === 'manual' && networkProxy.url
     ? `${t(PROXY_MODE_KEYS.manual)} ${networkProxy.url}`
     : t(PROXY_MODE_KEYS[networkProxy.mode])
@@ -188,19 +221,50 @@ export function VoiceModelList({ catalog }: { catalog: VoiceCatalog }) {
           ) : undefined}
         />
         <div role="radiogroup" aria-label={t('voice.settings.models.title')} className="divide-y divide-[var(--color-border)]">
-          {providers.map(provider => (
-            <VoiceModelRow
-              key={provider.info.id}
-              provider={provider}
-              active={provider.info.id === active?.info.id}
-              groupName={groupName}
-              pending={pendingId === provider.info.id}
-              onSelect={() => selectProvider(provider.info.id)}
-              onDownload={() => { void runAction(provider.info.id, () => prepare(provider.info.id)) }}
-              onPause={() => { void runAction(provider.info.id, () => cancelPrepare(provider.info.id)) }}
-              onRemove={() => setRemoveId(provider.info.id)}
-            />
-          ))}
+          {providers.map((provider) => {
+            if (provider.info.location === 'cloud') {
+              const service = remoteServicesById.get(provider.info.id)
+              return (
+                <VoiceRemoteServiceRow
+                  key={provider.info.id}
+                  provider={provider}
+                  service={service}
+                  active={provider.info.id === active?.info.id}
+                  groupName={groupName}
+                  onSelect={() => selectProvider(provider.info.id)}
+                  onEdit={service ? () => setRemoteDialog({ service }) : undefined}
+                  onDelete={service ? () => { setRemoteDeleteError(null); setDeletingRemote(service) } : undefined}
+                />
+              )
+            }
+            return (
+              <VoiceModelRow
+                key={provider.info.id}
+                provider={provider}
+                active={provider.info.id === active?.info.id}
+                groupName={groupName}
+                pending={pendingId === provider.info.id}
+                onSelect={() => selectProvider(provider.info.id)}
+                onDownload={() => { void runAction(provider.info.id, () => prepare(provider.info.id)) }}
+                onPause={() => { void runAction(provider.info.id, () => cancelPrepare(provider.info.id)) }}
+                onRemove={() => setRemoveId(provider.info.id)}
+              />
+            )
+          })}
+        </div>
+        <div className="flex flex-col gap-3 border-t border-[var(--color-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 text-xs leading-[1.5] text-[var(--color-text-tertiary)]">
+            {t('voice.settings.remote.description')}
+          </p>
+          <Button
+            variant="secondary"
+            size="base"
+            className="shrink-0 self-start sm:self-auto"
+            icon={<Plus size={14} strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => setRemoteDialog({ service: null })}
+          >
+            {t('voice.settings.remote.add')}
+          </Button>
         </div>
         {storeError ? (
           <SettingsBlock>
@@ -268,6 +332,34 @@ export function VoiceModelList({ catalog }: { catalog: VoiceCatalog }) {
             })}`
             : t('voice.settings.model.removeBody')
         }
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        confirmVariant="danger"
+      />
+
+      <VoiceRemoteServiceDialog
+        open={remoteDialog !== null}
+        service={remoteDialog?.service ?? null}
+        onClose={() => setRemoteDialog(null)}
+        onSaved={handleRemoteSaved}
+      />
+
+      <ConfirmDialog
+        open={deletingRemote !== null}
+        onClose={() => { if (!remoteDeleting) setDeletingRemote(null) }}
+        loading={remoteDeleting}
+        onConfirm={confirmDeleteRemote}
+        title={t('voice.settings.remote.deleteTitle', { name: deletingRemote?.name ?? '' })}
+        body={(
+          <>
+            <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+              {t('voice.settings.remote.deleteBody')}
+            </p>
+            {remoteDeleteError ? (
+              <p role="alert" className="mt-2 text-xs leading-5 text-[var(--color-error)]">{remoteDeleteError}</p>
+            ) : null}
+          </>
+        )}
         confirmLabel={t('common.delete')}
         cancelLabel={t('common.cancel')}
         confirmVariant="danger"
@@ -424,7 +516,9 @@ function VoiceModelRow({ provider, active, groupName, pending, onSelect, onDownl
         {phase === 'ready' ? (
           <span className="inline-flex items-center gap-1 text-xs text-[var(--color-success)]">
             <Check size={14} strokeWidth={1.75} aria-hidden="true" />
-            {t('voice.settings.model.downloaded')}
+            {/* A cloud model runs elsewhere: nothing was downloaded here, and
+                there are no local assets to remove either. */}
+            {t(info.location === 'cloud' ? 'voice.settings.model.cloudReady' : 'voice.settings.model.downloaded')}
           </span>
         ) : null}
         {phase === 'unprepared' ? (
@@ -454,7 +548,7 @@ function VoiceModelRow({ provider, active, groupName, pending, onSelect, onDownl
             {t('voice.settings.model.resume')}
           </Button>
         ) : null}
-        {phase === 'ready' || hasPartial ? removeButton : null}
+        {(phase === 'ready' || hasPartial) && info.location !== 'cloud' ? removeButton : null}
       </div>
     </div>
   )

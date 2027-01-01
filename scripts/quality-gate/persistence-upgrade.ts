@@ -171,6 +171,16 @@ const checks: Check[] = [
     ],
   },
   {
+    title: 'Remote voice services config keeps unknown fields and old fixtures across writes',
+    command: [
+      'bun',
+      'test',
+      './src/server/services/voice/remoteServices/store.test.ts',
+      '--test-name-pattern',
+      'voice remote services file',
+    ],
+  },
+  {
     title: 'Desktop localStorage migrations',
     command: ['bun', 'run', 'test', '--', '--run', 'src/lib/persistenceMigrations.test.ts'],
     cwd: 'desktop',

@@ -17,6 +17,16 @@ export class VoiceProviderRegistry {
     return this
   }
 
+  /** Adds or replaces a provider at the same id (used when a configured service is edited). */
+  replace(provider: SpeechProvider): this {
+    this.providers.set(provider.info.id, provider)
+    return this
+  }
+
+  remove(id: string): boolean {
+    return this.providers.delete(id)
+  }
+
   get(id: string): SpeechProvider | undefined {
     return this.providers.get(id)
   }

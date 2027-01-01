@@ -5,6 +5,8 @@ import {
   type VoiceCorrectionTarget,
   type VoicePreferences,
   type VoiceProviderStatus,
+  type VoiceRemoteService,
+  type VoiceRemoteServiceInput,
 } from '@/api/voice'
 
 const POLL_INTERVAL_MS = 500
@@ -26,9 +28,16 @@ type VoiceInputState = {
   catalog: VoiceCatalog | null
   loading: boolean
   error: string | null
+  /** Desktop-only list; a paired phone never fetches this (the catalog is enough there). */
+  remoteServices: VoiceRemoteService[]
   /** Loads the catalog once; safe to call from every consumer. */
   loadCatalog: (options?: { force?: boolean }) => Promise<void>
+  /** Loads the configured remote services; the settings page calls this on entry. */
+  loadRemoteServices: (options?: { force?: boolean }) => Promise<void>
   updatePreferences: (patch: Partial<VoicePreferences>) => Promise<void>
+  createRemoteService: (input: VoiceRemoteServiceInput) => Promise<VoiceRemoteService>
+  updateRemoteService: (id: string, input: VoiceRemoteServiceInput) => Promise<VoiceRemoteService>
+  deleteRemoteService: (id: string) => Promise<void>
   /** Starts (or joins) a download and polls until it reaches a terminal phase. */
   prepare: (providerId: string) => Promise<void>
   cancelPrepare: (providerId: string) => Promise<void>
@@ -92,6 +101,37 @@ export const useVoiceInputStore = create<VoiceInputState>((set, get) => {
     catalog: null,
     loading: false,
     error: null,
+    remoteServices: [],
+
+    loadRemoteServices: async (options) => {
+      if (get().remoteServices.length > 0 && !options?.force) return
+      try {
+        const { services } = await voiceApi.remoteServices()
+        set({ remoteServices: services })
+      } catch (error) {
+        set({ error: String(error) })
+      }
+    },
+
+    createRemoteService: async (input) => {
+      const { service } = await voiceApi.createRemoteService(input)
+      set(state => ({ remoteServices: [...state.remoteServices.filter(item => item.id !== service.id), service] }))
+      await get().loadCatalog({ force: true })
+      return service
+    },
+
+    updateRemoteService: async (id, input) => {
+      const { service } = await voiceApi.updateRemoteService(id, input)
+      set(state => ({ remoteServices: state.remoteServices.map(item => item.id === id ? service : item) }))
+      await get().loadCatalog({ force: true })
+      return service
+    },
+
+    deleteRemoteService: async (id) => {
+      const { services } = await voiceApi.deleteRemoteService(id)
+      set({ remoteServices: services })
+      await get().loadCatalog({ force: true })
+    },
 
     loadCatalog: async (options) => {
       if (catalogLoad) {

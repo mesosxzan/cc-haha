@@ -587,4 +587,75 @@ describe('SidebarSessionCard', () => {
     expect(within(prPill).getByText('#430')).toBeInTheDocument()
     expect(within(prPill).getByText('CI failed (2)')).toBeInTheDocument()
   })
+
+  it.each(['project', 'task'] as const)('leads a running %s row with a pulsing in-progress dot', (variant) => {
+    render(
+      <div className="group/session-row relative mb-px">
+        <SidebarSessionCard
+          session={makeSession()}
+          variant={variant}
+          workspaceLabel={variant === 'task' ? 'alpha' : undefined}
+          isActive={false}
+          isSelected={false}
+          isRunning
+          needsAttention={false}
+          isBatchMode={false}
+          onClick={vi.fn()}
+          onContextMenu={vi.fn()}
+          t={t}
+        />
+      </div>,
+    )
+
+    // Accessible names still lead with the thread title even though the dot is
+    // the first thing the eye sees on the row.
+    const row = screen.getByRole('button', { name: /^Fix sidebar layout/ })
+    const dot = within(row).getByTestId('sidebar-running-dot')
+    expect(dot).toBe(within(row).getByLabelText('Session running'))
+    expect(dot).toHaveAttribute('role', 'status')
+    expect(dot).toHaveClass('h-1.5', 'w-1.5', 'bg-[var(--color-info)]', 'animate-pulse-dot', 'order-first')
+    // The old trailing spinner is gone: one running indicator, not two.
+    expect(row.querySelector('.animate-spin')).toBeNull()
+  })
+
+  it('omits the in-progress dot from idle rows', () => {
+    render(
+      <div className="group/session-row relative mb-px">
+        <SidebarSessionCard
+          session={makeSession()}
+          variant="project"
+          isActive={false}
+          isSelected={false}
+          isRunning={false}
+          needsAttention={false}
+          isBatchMode={false}
+          onClick={vi.fn()}
+          onContextMenu={vi.fn()}
+          t={t}
+        />
+      </div>,
+    )
+    expect(screen.queryByTestId('sidebar-running-dot')).not.toBeInTheDocument()
+  })
+
+  it('lets waiting-for-approval outrank the in-progress dot', () => {
+    render(
+      <div className="group/session-row relative mb-px">
+        <SidebarSessionCard
+          session={makeSession()}
+          variant="project"
+          isActive={false}
+          isSelected={false}
+          isRunning
+          needsAttention
+          isBatchMode={false}
+          onClick={vi.fn()}
+          onContextMenu={vi.fn()}
+          t={t}
+        />
+      </div>,
+    )
+    expect(screen.getByLabelText('Waiting for your approval')).toBeInTheDocument()
+    expect(screen.queryByTestId('sidebar-running-dot')).not.toBeInTheDocument()
+  })
 })

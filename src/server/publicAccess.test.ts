@@ -1051,6 +1051,10 @@ describe('paired phone voice input', () => {
     ['/api/voice/vocabulary/suggestions/dismiss', 'POST'],
     ['/api/voice/vocabulary/history/sources', 'GET'],
     ['/api/voice/vocabulary/history/suggest', 'POST'],
+    ['/api/voice/remote-services', 'GET'],
+    ['/api/voice/remote-services', 'POST'],
+    ['/api/voice/remote-services/remote-1', 'PUT'],
+    ['/api/voice/remote-services/remote-1', 'DELETE'],
   ]
 
   function voiceFixture(provider: SpeechProvider) {
