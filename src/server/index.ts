@@ -96,6 +96,7 @@ import {
   resizeTerminalSession,
   spawnTerminalSession,
   writeTerminalSession,
+  type TerminalSpawnResult,
 } from './services/terminalService.js'
 import {
   getPetScopedSessionId,
@@ -412,6 +413,63 @@ export function startServer(port = PORT, host = HOST) {
 
   const terminalConnectionCounts = new Map<string, number>()
   const MAX_TERMINAL_SOCKETS_PER_CONNECTION = 8
+  const TERMINAL_OUTPUT_BUFFER_MAX_CHARS = 512 * 1024
+  const TERMINAL_DETACH_GRACE_DEFAULT_MS = 30 * 60_000
+
+  type RemoteTerminalHub = {
+    sessionId: number
+    connectionId: string
+    remoteClient: boolean
+    requestId?: string
+    socket: ServerWebSocket<WebSocketData> | null
+    ready: Promise<{ ok: true; result: TerminalSpawnResult } | { ok: false; message: string }>
+    exited: boolean
+    buffer: Array<{ seq: number; data: string }>
+    bufferChars: number
+    nextSeq: number
+    graceTimer?: ReturnType<typeof setTimeout>
+  }
+  const terminalHubs = new Map<number, RemoteTerminalHub>()
+
+  const sendHubTerminalMessage = (hub: RemoteTerminalHub, payload: Record<string, unknown>) => {
+    const socket = hub.socket
+    if (!socket || socket.readyState !== 1) return
+    sendTerminalWsMessage(socket, payload)
+  }
+
+  const terminalDetachGraceMs = (): number => {
+    const raw = Number(process.env.CC_HAHA_TERMINAL_DETACH_GRACE_MS)
+    return Number.isFinite(raw) && raw >= 0 ? raw : TERMINAL_DETACH_GRACE_DEFAULT_MS
+  }
+
+  const scheduleHubDetach = (hub: RemoteTerminalHub) => {
+    if (hub.graceTimer) clearTimeout(hub.graceTimer)
+    hub.graceTimer = undefined
+    if (hub.exited) return
+    const grace = terminalDetachGraceMs()
+    if (grace === 0) {
+      killTerminalSession(hub.sessionId)
+      return
+    }
+    hub.graceTimer = setTimeout(() => {
+      hub.graceTimer = undefined
+      if (hub.socket || hub.exited) return
+      killTerminalSession(hub.sessionId)
+    }, grace)
+    hub.graceTimer.unref?.()
+  }
+
+  const appendHubOutput = (hub: RemoteTerminalHub, data: string) => {
+    if (!data) return
+    const seq = hub.nextSeq++
+    hub.buffer.push({ seq, data })
+    hub.bufferChars += data.length
+    while (hub.buffer.length > 1 && hub.bufferChars > TERMINAL_OUTPUT_BUFFER_MAX_CHARS) {
+      const removed = hub.buffer.shift()
+      if (removed) hub.bufferChars -= removed.data.length
+    }
+    sendHubTerminalMessage(hub, { op: 'output', session_id: hub.sessionId, data, seq })
+  }
 
   const handleTerminalWsMessage = (ws: ServerWebSocket<WebSocketData>, raw: string) => {
     let msg: Record<string, unknown>
@@ -421,13 +479,34 @@ export function startServer(port = PORT, host = HOST) {
       return
     }
     const sessionId = typeof msg.session_id === 'number' ? msg.session_id : null
-    const owned = sessionId !== null && ws.data.terminalSessionIds?.has(sessionId) === true
+    const hub = sessionId !== null ? terminalHubs.get(sessionId) : undefined
+    const owned = sessionId !== null && ws.data.terminalSessionIds?.has(sessionId) === true && hub !== undefined
     switch (msg.op) {
       case 'spawn': {
         const requestId = typeof msg.requestId === 'string' ? msg.requestId : undefined
         // Pre-allocate the id so output emitted between spawn and the spawned
         // reply can already carry it (the client correlates early output by id).
         const id = allocateTerminalSessionId()
+        const connectionId = ws.data.terminalConnectionId ?? ''
+        const remoteClient = ws.data.remoteClient === true
+        let settleReady!: (value: { ok: true; result: TerminalSpawnResult } | { ok: false; message: string }) => void
+        const ready = new Promise<{ ok: true; result: TerminalSpawnResult } | { ok: false; message: string }>((resolve) => {
+          settleReady = resolve
+        })
+        const newHub: RemoteTerminalHub = {
+          sessionId: id,
+          connectionId,
+          remoteClient,
+          ...(requestId ? { requestId } : {}),
+          socket: ws,
+          ready,
+          exited: false,
+          buffer: [],
+          bufferChars: 0,
+          nextSeq: 1,
+        }
+        terminalHubs.set(id, newHub)
+        ws.data.terminalSessionIds?.add(id)
         void spawnTerminalSession(
           {
             cols: typeof msg.cols === 'number' ? msg.cols : 80,
@@ -435,22 +514,90 @@ export function startServer(port = PORT, host = HOST) {
             cwd: typeof msg.cwd === 'string' ? msg.cwd : undefined,
           },
           {
-            onOutput: (data) => sendTerminalWsMessage(ws, { op: 'output', session_id: id, data }),
+            onOutput: (data) => appendHubOutput(newHub, data),
             onExit: (code) => {
-              ws.data.terminalSessionIds?.delete(id)
-              sendTerminalWsMessage(ws, { op: 'exit', session_id: id, code })
+              newHub.exited = true
+              if (newHub.graceTimer) clearTimeout(newHub.graceTimer)
+              newHub.graceTimer = undefined
+              terminalHubs.delete(id)
+              newHub.socket?.data.terminalSessionIds?.delete(id)
+              sendHubTerminalMessage(newHub, { op: 'exit', session_id: id, code })
+              newHub.socket = null
             },
           },
-          { remote: ws.data.remoteClient === true, sessionId: id },
+          { remote: remoteClient, sessionId: id },
         ).then((result) => {
-          ws.data.terminalSessionIds?.add(id)
-          sendTerminalWsMessage(ws, { op: 'spawned', ...result, ...(requestId ? { requestId } : {}) })
+          settleReady({ ok: true, result })
+          sendHubTerminalMessage(newHub, { op: 'spawned', ...result, ...(requestId ? { requestId } : {}) })
+          if (!newHub.socket && !newHub.graceTimer && !newHub.exited) scheduleHubDetach(newHub)
         }).catch((err) => {
-          sendTerminalWsMessage(ws, {
+          const message = err instanceof Error ? err.message : String(err)
+          settleReady({ ok: false, message })
+          terminalHubs.delete(id)
+          if (newHub.graceTimer) clearTimeout(newHub.graceTimer)
+          ws.data.terminalSessionIds?.delete(id)
+          sendHubTerminalMessage(newHub, {
             op: 'error',
-            message: err instanceof Error ? err.message : String(err),
+            message,
             ...(requestId ? { requestId } : {}),
           })
+        })
+        break
+      }
+      case 'attach': {
+        const requestId = typeof msg.requestId === 'string' ? msg.requestId : undefined
+        if (sessionId === null || !hub || hub.connectionId !== (ws.data.terminalConnectionId ?? '') || hub.remoteClient !== (ws.data.remoteClient === true)) {
+          sendTerminalWsMessage(ws, {
+            op: 'error',
+            code: 'session-not-found',
+            message: 'Terminal session is no longer available.',
+            ...(sessionId !== null ? { session_id: sessionId } : {}),
+            ...(requestId ? { requestId } : {}),
+          })
+          break
+        }
+        if (hub.socket && hub.socket !== ws) {
+          const previous = hub.socket
+          previous.data.terminalSessionIds?.delete(hub.sessionId)
+          hub.socket = null
+          try { previous.close(4000, 'Terminal connection replaced') } catch { /* already closed */ }
+        }
+        if (hub.graceTimer) clearTimeout(hub.graceTimer)
+        hub.graceTimer = undefined
+        hub.socket = ws
+        ws.data.terminalSessionIds?.add(hub.sessionId)
+        const afterSeq = typeof msg.after_seq === 'number' && Number.isFinite(msg.after_seq) ? msg.after_seq : -1
+        void hub.ready.then((ready) => {
+          if (hub.socket !== ws) return
+          if (!ready.ok) {
+            ws.data.terminalSessionIds?.delete(hub.sessionId)
+            sendTerminalWsMessage(ws, {
+              op: 'error',
+              code: 'session-not-found',
+              message: ready.message,
+              session_id: hub.sessionId,
+              ...(requestId ? { requestId } : {}),
+            })
+            return
+          }
+          if (hub.exited) {
+            ws.data.terminalSessionIds?.delete(hub.sessionId)
+            return
+          }
+          const oldestSeq = hub.buffer[0]?.seq ?? hub.nextSeq
+          const truncated = afterSeq >= 0 && afterSeq + 1 < oldestSeq
+          sendTerminalWsMessage(ws, {
+            op: 'attached',
+            session_id: hub.sessionId,
+            ...ready.result,
+            ...(requestId ? { requestId } : {}),
+            ...(truncated ? { truncated: true } : {}),
+          })
+          for (const chunk of hub.buffer) {
+            if (chunk.seq > afterSeq) {
+              sendTerminalWsMessage(ws, { op: 'output', session_id: hub.sessionId, data: chunk.data, seq: chunk.seq })
+            }
+          }
         })
         break
       }
@@ -637,7 +784,16 @@ export function startServer(port = PORT, host = HOST) {
       if (ws.data.channel === 'p2p') {
         broker.detachEndpoint(ws)
       } else if (ws.data.channel === 'terminal') {
-        for (const id of ws.data.terminalSessionIds ?? []) killTerminalSession(id)
+        // Keep PTY sessions alive for a reconnect grace window instead of
+        // killing them with the socket; an explicit `kill` op or process exit
+        // still cleans them up immediately.
+        for (const id of [...(ws.data.terminalSessionIds ?? [])]) {
+          const hub = terminalHubs.get(id)
+          if (hub) {
+            hub.socket = null
+            scheduleHubDetach(hub)
+          }
+        }
         ws.data.terminalSessionIds?.clear()
         const connectionId = ws.data.terminalConnectionId ?? ''
         const count = (terminalConnectionCounts.get(connectionId) ?? 1) - 1

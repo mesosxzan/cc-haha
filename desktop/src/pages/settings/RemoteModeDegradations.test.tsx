@@ -133,12 +133,12 @@ describe('remote server mode graceful degradations', () => {
     expect(window.desktopHost?.dialogs.open).not.toHaveBeenCalled()
   })
 
-  it('disables native local dialogs/terminal and renders remote notices across settings, open-with, and startup recovery', async () => {
-    // The native host capability still exists; the remote Electron profile
-    // disables the terminal panel (see TerminalSettings render below), while
-    // the browser runtime is the one that gains the WS terminal transport.
-    expect(terminalApi.isNative()).toBe(true)
-    expect(terminalApi.isAvailable()).toBe(true)
+  it('disables native local dialogs and renders remote notices across settings, open-with, and startup recovery', async () => {
+    // The native host capability still exists, but the remote profile routes
+    // the terminal through the server WS transport instead of local IPC. With
+    // the probe unreachable here it settles to the SSH fallback notice.
+    expect(terminalApi.isNative()).toBe(false)
+    expect(terminalApi.isAvailable()).toBe(false)
     expect(await selectNativeFileAttachments()).toBeNull()
     expect(await selectNativeImageAttachments()).toBeNull()
 
@@ -155,7 +155,7 @@ describe('remote server mode graceful degradations', () => {
     unmountCu()
 
     const { unmount: unmountTerm } = render(<TerminalSettings />)
-    expect(screen.getByText(/connected to remote server/i)).toBeInTheDocument()
+    expect(await screen.findByText(/connected to remote server/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /copy ssh command/i }))
     await waitFor(() => expect(copySpy).toHaveBeenCalledWith('ssh ubuntu-prod'))
     unmountTerm()

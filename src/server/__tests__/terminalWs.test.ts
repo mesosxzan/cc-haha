@@ -130,7 +130,7 @@ describe('remote terminal WebSocket (/ws/terminal/<id>)', () => {
     }
   }, 20_000)
 
-  test.skipIf(!POSIX)('closing the socket kills its sessions; foreign session ids are ignored', async () => {
+  test.skipIf(!POSIX)('keeps a detached session for reconnect, replays output and ignores foreign connections', async () => {
     boot()
     const first = await openTerminalSocket(`${wsBaseUrl}/ws/terminal/conn-a`)
     const second = await openTerminalSocket(`${wsBaseUrl}/ws/terminal/conn-b`)
@@ -138,19 +138,75 @@ describe('remote terminal WebSocket (/ws/terminal/<id>)', () => {
       first.ws.send(JSON.stringify({ op: 'spawn', cols: 80, rows: 24, cwd: sandboxDir }))
       await waitUntil(() => first.received.some(m => m.op === 'spawned'))
       const sessionId = first.received.find(m => m.op === 'spawned')!.session_id!
+      first.ws.send(JSON.stringify({ op: 'input', session_id: sessionId, data: 'echo before-drop\n' }))
+      await waitUntil(() => first.received.some(m => m.op === 'output' && m.data?.includes('before-drop')))
 
-      // Second connection must not be able to drive the first connection's PTY.
+      // Second connection must not be able to drive or attach to conn-a's PTY.
       second.ws.send(JSON.stringify({ op: 'input', session_id: sessionId, data: 'exit 3\n' }))
       second.ws.send(JSON.stringify({ op: 'kill', session_id: sessionId }))
-      await Bun.sleep(300)
+      second.ws.send(JSON.stringify({ op: 'attach', session_id: sessionId, after_seq: -1 }))
+      await waitUntil(() => second.received.some(m => m.op === 'error'))
+      await Bun.sleep(200)
       expect(first.received.some(m => m.op === 'exit')).toBe(false)
       expect(activeTerminalSessionCount()).toBe(1)
 
       first.ws.close()
-      await waitUntil(() => activeTerminalSessionCount() === 0)
+      await Bun.sleep(150)
+      expect(activeTerminalSessionCount()).toBe(1)
+
+      const resumed = await openTerminalSocket(`${wsBaseUrl}/ws/terminal/conn-a`)
+      try {
+        resumed.ws.send(JSON.stringify({ op: 'attach', session_id: sessionId, after_seq: 0 }))
+        await waitUntil(() => resumed.received.some(m => m.op === 'attached'))
+        await waitUntil(() => resumed.received.some(m => m.op === 'output' && m.data?.includes('before-drop')))
+        expect(resumed.received.find(m => m.op === 'attached')).toMatchObject({
+          session_id: sessionId,
+          shell: '/bin/bash',
+          cwd: sandboxDir,
+        })
+        const replayedSeq = resumed.received.find(m => m.op === 'output')!.seq
+        expect(typeof replayedSeq).toBe('number')
+        resumed.ws.send(JSON.stringify({ op: 'input', session_id: sessionId, data: 'echo after-reconnect; exit 4\n' }))
+        await waitUntil(() => resumed.received.some(m => m.op === 'exit'))
+        expect(resumed.received.filter(m => m.op === 'output').map(m => m.data).join('')).toContain('after-reconnect')
+        expect(resumed.received.find(m => m.op === 'exit')!.code).toBe(4)
+        await waitUntil(() => activeTerminalSessionCount() === 0)
+      } finally {
+        resumed.ws.close()
+      }
     } finally {
       first.ws.close()
       second.ws.close()
+    }
+  }, 25_000)
+
+  test.skipIf(!POSIX)('kills a detached session after the reconnect grace window', async () => {
+    process.env.CC_HAHA_TERMINAL_DETACH_GRACE_MS = '100'
+    try {
+      boot()
+      const first = await openTerminalSocket(`${wsBaseUrl}/ws/terminal/conn-grace`)
+      first.ws.send(JSON.stringify({ op: 'spawn', cols: 80, rows: 24, cwd: sandboxDir }))
+      await waitUntil(() => first.received.some(m => m.op === 'spawned'))
+      first.ws.close()
+      expect(activeTerminalSessionCount()).toBe(1)
+      await waitUntil(() => activeTerminalSessionCount() === 0, 8_000)
+    } finally {
+      delete process.env.CC_HAHA_TERMINAL_DETACH_GRACE_MS
+    }
+  }, 20_000)
+
+  test.skipIf(!POSIX)('explicit kill terminates the session immediately', async () => {
+    boot()
+    const first = await openTerminalSocket(`${wsBaseUrl}/ws/terminal/conn-kill`)
+    try {
+      first.ws.send(JSON.stringify({ op: 'spawn', cols: 80, rows: 24, cwd: sandboxDir }))
+      await waitUntil(() => first.received.some(m => m.op === 'spawned'))
+      const sessionId = first.received.find(m => m.op === 'spawned')!.session_id!
+      first.ws.send(JSON.stringify({ op: 'kill', session_id: sessionId }))
+      await waitUntil(() => first.received.some(m => m.op === 'exit'))
+      await waitUntil(() => activeTerminalSessionCount() === 0)
+    } finally {
+      first.ws.close()
     }
   }, 20_000)
 

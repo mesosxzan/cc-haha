@@ -2,6 +2,7 @@ import { getBaseUrl, getAuthToken } from './client'
 import { serverStatusApi } from './serverStatus'
 import { requestRemoteWsTicket } from './websocket'
 import { getDesktopHost } from '../lib/desktopHost'
+import { isRemoteServerMode } from '../lib/serverModeState'
 
 export type TerminalSpawnResult = {
   session_id: number
@@ -34,16 +35,20 @@ type TerminalServerMessage = {
   op?: string
   session_id?: number
   data?: string
-  code?: number
+  seq?: number
+  code?: number | string
   shell?: string
   cwd?: string
   requestId?: string
   message?: string
+  truncated?: boolean
 }
 
 // Keystrokes are coalesced into ~25ms frames so typing stays far below the
 // public tunnel's per-device WebSocket message budget.
 const INPUT_COALESCE_MS = 25
+const RECONNECT_BASE_MS = 250
+const RECONNECT_MAX_MS = 5_000
 
 function createConnectionId(): string {
   // Plain-http LAN H5 pages have no crypto.randomUUID (secure-context only).
@@ -59,13 +64,22 @@ function createConnectionId(): string {
 }
 
 type RemoteTerminalConnection = {
-  ws: WebSocket
+  ws: WebSocket | null
+  connectionId: string
   requestId?: string
   sessionId: number | null
   pendingInput: string
   inputTimer: ReturnType<typeof setTimeout> | null
   exited: boolean
   intentionalClose: boolean
+  /** Highest output sequence received; reconnect asks the server for what follows. */
+  lastSeq: number
+  cols: number
+  rows: number
+  cwd?: string
+  reconnecting: boolean
+  reconnectAttempt: number
+  reconnectTimer: ReturnType<typeof setTimeout> | null
 }
 
 const remoteConnections = new Set<RemoteTerminalConnection>()
@@ -77,7 +91,9 @@ let remoteAvailability: RemoteTerminalAvailability = { available: false, platfor
 let availabilityProbe: Promise<RemoteTerminalAvailability> | null = null
 
 function hasDesktopTerminal(): boolean {
-  return getDesktopHost().capabilities.terminal
+  // A desktop app connected to a remote server uses the server's PTY over WS
+  // exactly as the browser runtime does; only a local profile keeps the host IPC.
+  return !isRemoteServerMode() && getDesktopHost().capabilities.terminal
 }
 
 function getTerminalHost() {
@@ -111,21 +127,21 @@ function flushRemoteInput(conn: RemoteTerminalConnection) {
     clearTimeout(conn.inputTimer)
     conn.inputTimer = null
   }
-  if (!conn.pendingInput || conn.sessionId === null) {
-    conn.pendingInput = ''
-    return
-  }
+  if (!conn.pendingInput || conn.sessionId === null) return
+  const ws = conn.ws
+  if (!ws || ws.readyState !== WebSocket.OPEN) return
   const data = conn.pendingInput
   conn.pendingInput = ''
-  if (conn.ws.readyState === WebSocket.OPEN) {
-    conn.ws.send(JSON.stringify({ op: 'input', session_id: conn.sessionId, data }))
-  }
+  ws.send(JSON.stringify({ op: 'input', session_id: conn.sessionId, data }))
 }
 
 function disposeRemoteConnection(conn: RemoteTerminalConnection) {
   if (conn.inputTimer) clearTimeout(conn.inputTimer)
   conn.inputTimer = null
+  if (conn.reconnectTimer) clearTimeout(conn.reconnectTimer)
+  conn.reconnectTimer = null
   conn.pendingInput = ''
+  conn.ws = null
   remoteConnections.delete(conn)
   if (conn.sessionId !== null && remoteBySessionId.get(conn.sessionId) === conn) {
     remoteBySessionId.delete(conn.sessionId)
@@ -154,40 +170,16 @@ function emitRemoteExit(conn: RemoteTerminalConnection, code: number) {
   exitHandlers.forEach((handler) => handler(payload))
 }
 
-function handleRemoteMessage(conn: RemoteTerminalConnection, raw: string): TerminalSpawnResult | null {
-  let msg: TerminalServerMessage
-  try {
-    msg = JSON.parse(raw) as TerminalServerMessage
-  } catch {
-    return null
-  }
-  switch (msg.op) {
-    case 'spawned':
-      if (typeof msg.session_id !== 'number') return null
-      conn.sessionId = msg.session_id
-      remoteBySessionId.set(msg.session_id, conn)
-      return {
-        session_id: msg.session_id,
-        shell: typeof msg.shell === 'string' ? msg.shell : '',
-        cwd: typeof msg.cwd === 'string' ? msg.cwd : '',
-      }
-    case 'output':
-      if (typeof msg.data === 'string') emitRemoteOutput(conn, msg.data)
-      return null
-    case 'exit': {
-      flushRemoteInput(conn)
-      emitRemoteExit(conn, typeof msg.code === 'number' ? msg.code : -1)
-      conn.intentionalClose = true
-      try {
-        conn.ws.close()
-      } catch {
-        // already closed
-      }
-      return null
-    }
-    default:
-      return null
-  }
+function scheduleRemoteReconnect(conn: RemoteTerminalConnection): void {
+  if (conn.exited || conn.intentionalClose || conn.reconnectTimer) return
+  conn.reconnecting = true
+  const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** Math.min(conn.reconnectAttempt, 4))
+  conn.reconnectAttempt += 1
+  conn.reconnectTimer = setTimeout(() => {
+    conn.reconnectTimer = null
+    if (conn.exited || conn.intentionalClose) return
+    void connectRemoteSocket(conn)
+  }, delay)
 }
 
 async function buildTerminalWsUrl(connectionId: string): Promise<string> {
@@ -203,6 +195,154 @@ async function buildTerminalWsUrl(connectionId: string): Promise<string> {
     url.searchParams.set('token', token)
   }
   return url.toString()
+}
+
+type InitialSpawnHandlers = {
+  resolve: (result: TerminalSpawnResult) => void
+  reject: (error: Error) => void
+}
+
+async function connectRemoteSocket(
+  conn: RemoteTerminalConnection,
+  initial?: InitialSpawnHandlers,
+): Promise<void> {
+  let url: string
+  try {
+    url = await buildTerminalWsUrl(conn.connectionId)
+  } catch (error) {
+    if (initial) initial.reject(error instanceof Error ? error : new Error(String(error)))
+    else scheduleRemoteReconnect(conn)
+    return
+  }
+  if (conn.exited || conn.intentionalClose) return
+  const ws = new WebSocket(url)
+  conn.ws = ws
+  let settled = initial === undefined
+  const failInitial = (message: string) => {
+    if (settled) return
+    settled = true
+    conn.intentionalClose = true
+    disposeRemoteConnection(conn)
+    try { ws.close() } catch { /* already closed */ }
+    initial?.reject(new Error(message))
+  }
+
+  ws.onopen = () => {
+    if (conn.ws !== ws || conn.exited || conn.intentionalClose) return
+    if (conn.sessionId === null) {
+      ws.send(JSON.stringify({
+        op: 'spawn',
+        cols: conn.cols,
+        rows: conn.rows,
+        ...(conn.cwd ? { cwd: conn.cwd } : {}),
+        ...(conn.requestId ? { requestId: conn.requestId } : {}),
+      }))
+      return
+    }
+    ws.send(JSON.stringify({
+      op: 'attach',
+      session_id: conn.sessionId,
+      after_seq: conn.lastSeq,
+      ...(conn.requestId ? { requestId: conn.requestId } : {}),
+    }))
+  }
+
+  ws.onmessage = (event) => {
+    if (conn.ws !== ws) return
+    let msg: TerminalServerMessage
+    try {
+      msg = JSON.parse(String(event.data)) as TerminalServerMessage
+    } catch {
+      return
+    }
+    switch (msg.op) {
+      case 'error': {
+        if (!settled) {
+          failInitial(msg.message || 'Failed to start terminal on the server.')
+          return
+        }
+        // An attach/spawn error after the initial spawn means the retained
+        // session is gone on the server; surface it as the shell ending.
+        if (msg.code === 'session-not-found' || conn.sessionId !== null) {
+          conn.intentionalClose = true
+          emitRemoteExit(conn, -1)
+          try { ws.close() } catch { /* already closed */ }
+        }
+        return
+      }
+      case 'spawned': {
+        if (typeof msg.session_id !== 'number') return
+        conn.sessionId = msg.session_id
+        remoteBySessionId.set(msg.session_id, conn)
+        conn.reconnecting = false
+        conn.reconnectAttempt = 0
+        const result: TerminalSpawnResult = {
+          session_id: msg.session_id,
+          shell: typeof msg.shell === 'string' ? msg.shell : '',
+          cwd: typeof msg.cwd === 'string' ? msg.cwd : '',
+        }
+        if (!settled) {
+          settled = true
+          initial?.resolve(result)
+        }
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ op: 'resize', session_id: conn.sessionId, cols: conn.cols, rows: conn.rows }))
+        }
+        flushRemoteInput(conn)
+        return
+      }
+      case 'attached': {
+        if (typeof msg.session_id === 'number') {
+          conn.sessionId = msg.session_id
+          remoteBySessionId.set(msg.session_id, conn)
+        }
+        conn.reconnecting = false
+        conn.reconnectAttempt = 0
+        if (ws.readyState === WebSocket.OPEN && conn.sessionId !== null) {
+          ws.send(JSON.stringify({ op: 'resize', session_id: conn.sessionId, cols: conn.cols, rows: conn.rows }))
+        }
+        flushRemoteInput(conn)
+        return
+      }
+      case 'output': {
+        if (typeof msg.seq === 'number' && Number.isFinite(msg.seq)) {
+          conn.lastSeq = Math.max(conn.lastSeq, msg.seq)
+        }
+        if (typeof msg.data === 'string') emitRemoteOutput(conn, msg.data)
+        return
+      }
+      case 'exit': {
+        conn.intentionalClose = true
+        emitRemoteExit(conn, typeof msg.code === 'number' ? msg.code : -1)
+        try { ws.close() } catch { /* already closed */ }
+        return
+      }
+      default:
+        return
+    }
+  }
+
+  ws.onerror = () => {
+    if (!settled) {
+      failInitial('Terminal connection failed.')
+    }
+  }
+
+  ws.onclose = () => {
+    if (conn.ws !== ws) return
+    conn.ws = null
+    if (!settled) {
+      failInitial('Terminal connection closed before the shell started.')
+      return
+    }
+    if (conn.exited || conn.intentionalClose) {
+      disposeRemoteConnection(conn)
+      return
+    }
+    // The server keeps the PTY alive for a reconnect grace window; reconnect
+    // the same connection id and attach to the existing session.
+    scheduleRemoteReconnect(conn)
+  }
 }
 
 async function spawnRemoteTerminal(input: {
@@ -221,80 +361,26 @@ async function spawnRemoteTerminal(input: {
       throw new Error('Terminal is not available on this server.')
     }
   }
-  const connectionId = createConnectionId()
-  const url = await buildTerminalWsUrl(connectionId)
-  const ws = new WebSocket(url)
   const conn: RemoteTerminalConnection = {
-    ws,
-    requestId: input.requestId,
+    ws: null,
+    connectionId: createConnectionId(),
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     sessionId: null,
     pendingInput: '',
     inputTimer: null,
     exited: false,
     intentionalClose: false,
+    lastSeq: 0,
+    cols: input.cols,
+    rows: input.rows,
+    ...(input.cwd ? { cwd: input.cwd } : {}),
+    reconnecting: false,
+    reconnectAttempt: 0,
+    reconnectTimer: null,
   }
   remoteConnections.add(conn)
-
   return await new Promise<TerminalSpawnResult>((resolve, reject) => {
-    let settled = false
-    const settle = (fn: () => void) => {
-      if (settled) return
-      settled = true
-      fn()
-    }
-    const failSpawn = (message: string) => {
-      settle(() => {
-        disposeRemoteConnection(conn)
-        conn.intentionalClose = true
-        try {
-          ws.close()
-        } catch {
-          // already closed
-        }
-        reject(new Error(message))
-      })
-    }
-    ws.onopen = () => {
-      ws.send(JSON.stringify({
-        op: 'spawn',
-        cols: input.cols,
-        rows: input.rows,
-        ...(input.cwd ? { cwd: input.cwd } : {}),
-        ...(input.requestId ? { requestId: input.requestId } : {}),
-      }))
-    }
-    ws.onmessage = (event) => {
-      let msg: TerminalServerMessage | null = null
-      try {
-        msg = JSON.parse(String(event.data)) as TerminalServerMessage
-      } catch {
-        // ignore malformed frames
-      }
-      if (!settled && msg?.op === 'error') {
-        failSpawn(msg.message || 'Failed to start terminal on the server.')
-        return
-      }
-      const spawned = handleRemoteMessage(conn, String(event.data))
-      if (spawned) {
-        settle(() => resolve(spawned))
-      }
-    }
-    ws.onerror = () => {
-      failSpawn('Terminal connection failed.')
-    }
-    ws.onclose = () => {
-      if (!settled) {
-        failSpawn('Terminal connection closed before the shell started.')
-        return
-      }
-      flushRemoteInput(conn)
-      if (!conn.intentionalClose) {
-        // Unexpected disconnect: surface a synthetic exit so the UI shows the
-        // shell as ended instead of pretending it is still running.
-        emitRemoteExit(conn, -1)
-      }
-      disposeRemoteConnection(conn)
-    }
+    void connectRemoteSocket(conn, { resolve, reject })
   })
 }
 
@@ -351,8 +437,10 @@ export const terminalApi = {
     }
     const conn = remoteBySessionId.get(sessionId)
     if (!conn || conn.exited) return
+    conn.cols = cols
+    conn.rows = rows
     flushRemoteInput(conn)
-    if (conn.ws.readyState === WebSocket.OPEN) {
+    if (conn.ws?.readyState === WebSocket.OPEN) {
       conn.ws.send(JSON.stringify({ op: 'resize', session_id: sessionId, cols, rows }))
     }
   },
@@ -364,8 +452,11 @@ export const terminalApi = {
     const conn = remoteBySessionId.get(sessionId)
     if (!conn || conn.exited) return
     flushRemoteInput(conn)
-    if (conn.ws.readyState === WebSocket.OPEN) {
+    conn.intentionalClose = true
+    if (conn.ws?.readyState === WebSocket.OPEN) {
       conn.ws.send(JSON.stringify({ op: 'kill', session_id: sessionId }))
+    } else {
+      disposeRemoteConnection(conn)
     }
   },
 

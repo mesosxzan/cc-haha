@@ -306,14 +306,93 @@ describe('terminalApi browser WebSocket transport', () => {
     expect(socket.sent.filter((raw) => raw.includes('"op":"input"'))).toHaveLength(0)
   })
 
-  it('synthesizes an exit when the socket drops unexpectedly', async () => {
+  it('reconnects with the same connection id and replays buffered output after a drop', async () => {
+    const terminalApi = await importFreshTerminalApi()
+    const outputs: Array<{ session_id: number; data: string }> = []
+    const exits: Array<{ session_id: number; code: number }> = []
+    await terminalApi.onOutput((payload) => outputs.push(payload))
+    await terminalApi.onExit((payload) => exits.push(payload))
+    const socket = await spawnRemote(terminalApi)
+    const connectionId = new URL(socket.url).pathname.split('/').at(-1)!
+
+    socket.receive({ op: 'output', session_id: 7, data: 'before', seq: 4 })
+    expect(outputs).toEqual([{ session_id: 7, data: 'before' }])
+
+    socket.close()
+    expect(exits).toEqual([])
+    await terminalApi.write(7, 'queued\n')
+    await vi.advanceTimersByTimeAsync(30)
+
+    await vi.advanceTimersByTimeAsync(300)
+    await vi.waitFor(() => expect(FakeTerminalSocket.instances).toHaveLength(2))
+    const resumed = FakeTerminalSocket.instances[1]!
+    expect(new URL(resumed.url).pathname.split('/').at(-1)).toBe(connectionId)
+    resumed.open()
+    expect(resumed.parsedSent()[0]).toMatchObject({ op: 'attach', session_id: 7, after_seq: 4 })
+
+    resumed.receive({ op: 'attached', session_id: 7, shell: '/bin/bash', cwd: '/home/dev' })
+    expect(resumed.parsedSent()).toContainEqual({ op: 'resize', session_id: 7, cols: 90, rows: 30 })
+    expect(resumed.parsedSent()).toContainEqual({ op: 'input', session_id: 7, data: 'queued\n' })
+
+    resumed.receive({ op: 'output', session_id: 7, data: 'after', seq: 5 })
+    expect(outputs.at(-1)).toEqual({ session_id: 7, data: 'after' })
+
+    resumed.receive({ op: 'exit', session_id: 7, code: 0 })
+    expect(exits).toEqual([{ session_id: 7, code: 0 }])
+  })
+
+  it('surfaces an exit when the retained session is gone on reconnect', async () => {
     const terminalApi = await importFreshTerminalApi()
     const exits: Array<{ session_id: number; code: number }> = []
     await terminalApi.onExit((payload) => exits.push(payload))
     const socket = await spawnRemote(terminalApi)
 
     socket.close()
+    await vi.advanceTimersByTimeAsync(300)
+    await vi.waitFor(() => expect(FakeTerminalSocket.instances).toHaveLength(2))
+    const resumed = FakeTerminalSocket.instances[1]!
+    resumed.open()
+    resumed.receive({
+      op: 'error',
+      code: 'session-not-found',
+      session_id: 7,
+      message: 'Terminal session is no longer available.',
+    })
     expect(exits).toEqual([{ session_id: 7, code: -1 }])
+  })
+
+  it('uses the remote WebSocket transport for a desktop host connected to a remote server', async () => {
+    const nativeSpawn = vi.fn()
+    window.desktopHost = {
+      ...browserHost,
+      kind: 'electron',
+      isDesktop: true,
+      capabilities: { ...browserHost.capabilities, terminal: true },
+      terminal: {
+        spawn: nativeSpawn,
+        write: vi.fn(),
+        resize: vi.fn(),
+        kill: vi.fn(),
+        onOutput: vi.fn(),
+        onExit: vi.fn(),
+        getBashPath: vi.fn(),
+        setBashPath: vi.fn(),
+      },
+    }
+    vi.resetModules()
+    const { setActiveServerMode } = await import('../lib/serverModeState')
+    setActiveServerMode('remote')
+    const { terminalApi } = await import('./terminal')
+
+    expect(terminalApi.isNative()).toBe(false)
+    expect(terminalApi.isAvailable()).toBe(false)
+    await expect(terminalApi.refreshAvailability()).resolves.toEqual({ available: true, platform: 'linux' })
+    expect(terminalApi.isAvailable()).toBe(true)
+
+    const socket = await spawnRemote(terminalApi)
+    expect(nativeSpawn).not.toHaveBeenCalled()
+    expect(socket.url.startsWith('ws://127.0.0.1:3456/ws/terminal/')).toBe(true)
+    setActiveServerMode('local')
   })
 
   it('rejects the spawn promise on a server error frame and on early close', async () => {

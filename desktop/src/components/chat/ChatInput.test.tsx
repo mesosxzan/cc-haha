@@ -6003,4 +6003,75 @@ describe('ChatInput file mentions', () => {
     )
   })
 
+  describe('one-click clear composer', () => {
+    it('is hidden while the draft is empty and clears text, mentions, attachments, references and the saved draft', async () => {
+      useChatStore.getState().setComposerDraft(sessionId, {
+        input: 'draft to clear',
+        mentions: [],
+        attachments: [{
+          id: 'att-1',
+          name: 'shot.png',
+          type: 'image',
+          mimeType: 'image/png',
+          data: 'data:image/png;base64,AAAA',
+        }],
+      })
+      act(() => {
+        useWorkspaceChatContextStore.getState().addReference(sessionId, {
+          kind: 'file',
+          path: 'src/a.ts',
+          absolutePath: '/repo/src/a.ts',
+          name: 'a.ts',
+        })
+      })
+
+      render(<ChatInput compact />)
+      expect(getComposerText()).toBe('draft to clear')
+      expect(screen.getByAltText('shot.png')).toBeInTheDocument()
+
+      const clear = screen.getByRole('button', { name: 'Clear input' })
+      expect(clear).toHaveAttribute('data-testid', 'composer-clear-button')
+      fireEvent.click(clear)
+
+      await waitFor(() => expect(getComposerText()).toBe(''))
+      await waitFor(() => expect(screen.queryByAltText('shot.png')).not.toBeInTheDocument())
+      expect(useWorkspaceChatContextStore.getState().referencesBySession[sessionId]).toEqual([])
+      expect(useChatStore.getState().sessions[sessionId]?.composerDraft).toBeFalsy()
+      expect(screen.queryByRole('button', { name: 'Clear input' })).not.toBeInTheDocument()
+      expect(getComposerElement()).toHaveFocus()
+    })
+
+    it('appears as soon as text is typed and clears it back to an empty editor', async () => {
+      render(<ChatInput compact />)
+      expect(screen.queryByRole('button', { name: 'Clear input' })).not.toBeInTheDocument()
+
+      setComposerText('some text', 9)
+      const clear = screen.getByRole('button', { name: 'Clear input' })
+      expect(clear).toBeInTheDocument()
+
+      fireEvent.click(clear)
+      await waitFor(() => expect(getComposerText()).toBe(''))
+      expect(screen.queryByRole('button', { name: 'Clear input' })).not.toBeInTheDocument()
+    })
+
+    it('clears a draft made only of attachments and closes the slash menu', async () => {
+      useChatStore.getState().setComposerDraft(sessionId, {
+        input: '',
+        mentions: [],
+        attachments: [{
+          id: 'att-2',
+          name: 'file.ts',
+          type: 'file',
+          path: '/repo/src/file.ts',
+        }],
+      })
+      render(<ChatInput compact />)
+      expect(screen.getByTestId('composer-clear-button')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear input' }))
+      await waitFor(() => expect(screen.queryByTestId('composer-clear-button')).not.toBeInTheDocument())
+      expect(useChatStore.getState().sessions[sessionId]?.composerDraft).toBeFalsy()
+    })
+  })
+
 })

@@ -114,9 +114,6 @@ export function TerminalSettings({
   const theme = useUIStore((state) => state.theme)
   const addToast = useUIStore((state) => state.addToast)
   const remoteMode = useServerConnectionStore((state) => state.activeMode === 'remote')
-  // Electron connected to a remote server keeps its local PTY disabled; the
-  // WS terminal transport is for the browser runtime only this iteration.
-  const nativeRemoteProfile = remoteMode && terminalApi.isNative()
   const nativeUnavailable = terminalApi.isNative() && !terminalApi.isAvailable()
   const remoteHostname = useServerConnectionStore((state) => state.hostInfo?.hostname ?? null)
   const customThemeOverlayRevision = useCustomThemeStore((state) => state.overlayRevision)
@@ -178,7 +175,7 @@ export function TerminalSettings({
     })
     return unlisten
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runtime])
+  }, [runtime, remoteMode])
 
   useEffect(() => {
     setStartupShell(desktopTerminal?.startupShell ?? 'system')
@@ -238,7 +235,7 @@ export function TerminalSettings({
   }, [runtime])
 
   const startTerminal = useCallback(() => {
-    if (nativeUnavailable || nativeRemoteProfile || !terminalApi.isAvailable()) {
+    if (nativeUnavailable || !terminalApi.isAvailable()) {
       updateTerminalRuntime(runtime, { status: 'unavailable' })
       return Promise.resolve()
     }
@@ -418,7 +415,7 @@ export function TerminalSettings({
       }
     }).catch(() => {})
     return startPromise
-  }, [cwd, nativeRemoteProfile, nativeUnavailable, resizeSession, runtime])
+  }, [cwd, nativeUnavailable, resizeSession, runtime])
 
   useEffect(() => {
     const restart = () => {
@@ -439,7 +436,7 @@ export function TerminalSettings({
     // The browser runtime probes availability asynchronously; keep the resize
     // observer wired and let the probe settle (and re-run this effect) instead
     // of bailing out before the server answered.
-    if (nativeUnavailable || nativeRemoteProfile) return
+    if (nativeUnavailable) return
     if (runtime.terminal) {
       if (hostRef.current) {
         attachTerminalRuntime(runtime, hostRef.current)
@@ -455,11 +452,13 @@ export function TerminalSettings({
       void startTerminal()
     }
 
-    const observer = new ResizeObserver(() => resizeSession())
-    if (hostRef.current) observer.observe(hostRef.current)
+    const observer = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(() => resizeSession())
+    if (observer && hostRef.current) observer.observe(hostRef.current)
 
     return () => {
-      observer.disconnect()
+      observer?.disconnect()
       if (!preserveOnUnmount) {
         // StrictMode replays effects once during initial mount. Let the replay
         // retain this runtime instead of leaving the component with a stale
@@ -472,7 +471,7 @@ export function TerminalSettings({
     }
     // availabilityRevision re-runs the effect after the browser probe settles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [availabilityRevision, nativeRemoteProfile, nativeUnavailable, preserveOnUnmount, resizeSession, runtime, startTerminal])
+  }, [availabilityRevision, nativeUnavailable, preserveOnUnmount, resizeSession, runtime, startTerminal])
 
   useEffect(() => {
     if (active) {
@@ -568,7 +567,7 @@ export function TerminalSettings({
   // The runtime status already settles to 'unavailable' once availability is
   // known (probe failure or a failed start); rendering unavailable before the
   // browser probe answers would flash the empty state on every mount.
-  const effectiveStatus: TerminalStatus = nativeRemoteProfile ? 'unavailable' : status
+  const effectiveStatus: TerminalStatus = status
   const hasTerminalPanel = effectiveStatus !== 'unavailable'
   // The Settings → Terminal page. The same component also backs the workspace
   // terminal tab (`workspace`) and the docked bottom panel (`docked`), which own

@@ -10,7 +10,7 @@ import { formatBytes } from '@/lib/formatBytes'
 import { checkUserMessageBudget } from '@/lib/userMessageBudget'
 import { useState, useRef, useEffect, useCallback, useMemo, useId } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { ArrowUp, CornerDownRight, Cpu, Feather, Gauge, Pencil, Plus, ShieldCheck, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, CornerDownRight, Cpu, Feather, Gauge, Pencil, Plus, ShieldCheck, Square, Trash2, X } from 'lucide-react'
 import { useDismissable } from '@/hooks/useDismissable'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
@@ -650,6 +650,7 @@ export function ChatInput({ variant = 'default', compact = false, sessionId, vis
     ],
     [attachments, workspaceReferences],
   )
+  const hasClearableDraft = input.length > 0 || mentions.length > 0 || composerAttachments.length > 0
 
   useEffect(() => {
     inputRef.current = input
@@ -1161,6 +1162,29 @@ export function ChatInput({ variant = 'default', compact = false, sessionId, vis
     }
     detectSlashTrigger(text, cursorPos)
     detectAtTrigger(text, cursorPos, nextMentions)
+  }
+
+  /** One click empties the whole draft: text/mentions (undoable with Cmd/Ctrl+Z),
+   * attachments, workspace references and the saved draft. */
+  const handleClearComposer = () => {
+    promptHistory.resetHistory()
+    promptOptimize.notifyDraftChanged()
+    invalidatePendingPastes()
+    setPlusMenuOpen(false)
+    setSlashMenuOpen(false)
+    setFileSearchOpen(false)
+    setAtFilter('')
+    setAtCursorPos(-1)
+    setSlashFilter('')
+    setLocalSlashPanel(null)
+    composerRef.current?.replaceContentWithHistory('', [])
+    setComposerInput('', [])
+    setComposerAttachments([])
+    if (activeTabId) {
+      if (!isMemberSession) clearWorkspaceReferences(activeTabId)
+      useChatStore.getState().clearComposerDraft(activeTabId)
+    }
+    void composerRef.current?.focus()
   }
 
   const selectSlashCommand = useCallback((command: string) => {
@@ -2483,6 +2507,20 @@ export function ChatInput({ variant = 'default', compact = false, sessionId, vis
                   {isMobileComposer ? <div className="shrink-0">{permissionSelector}</div> : null}
                 </>
               )}
+              {hasClearableDraft ? (
+                <button
+                  type="button"
+                  onClick={handleClearComposer}
+                  aria-label={t('chat.clearInput')}
+                  title={t('chat.clearInput')}
+                  data-testid="composer-clear-button"
+                  className={`v6c-pressable inline-flex shrink-0 items-center justify-center rounded-[var(--radius-card-inner)] text-[var(--color-text-tertiary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-focus)] ${
+                    isMobileComposer ? 'h-11 w-11' : 'h-7 w-7'
+                  }`}
+                >
+                  <X size={isMobileComposer ? 18 : 16} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
 
             <div
