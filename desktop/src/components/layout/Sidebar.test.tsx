@@ -120,6 +120,9 @@ vi.mock('../../i18n', () => ({
       'sidebar.pinSession': 'Pin conversation',
       'sidebar.unpinSession': 'Unpin conversation',
       'sidebar.pinnedSessions': 'Pinned',
+      'sidebar.recentSessions': 'Recent',
+      'sidebar.recentShowMore': 'Show more ({count})',
+      'sidebar.recentShowLess': 'Show less',
       'sidebar.pinSessionFailed': 'Could not update pinned conversations.',
       'sidebar.openInFileManager.darwin': 'Open in Finder',
       'sidebar.openInFileManager.win32': 'Open in File Explorer',
@@ -4110,6 +4113,188 @@ describe('Sidebar', () => {
     expect(actions.parentElement).toHaveClass('pointer-events-none', 'opacity-0')
   })
 
+  describe('recent sessions group', () => {
+    function minutesAgoIso(minutes: number): string {
+      return new Date(Date.now() - minutes * 60_000).toISOString()
+    }
+
+    it('shows five recent sessions above the grouped and task sections, expands to ten, and hides in batch mode', async () => {
+      const recent = Array.from({ length: 12 }, (_, index) => makeSession(
+        `recent-${index + 1}`,
+        `Recent Thread ${index + 1}`,
+        index % 2 === 0 ? '/workspace/alpha' : '/workspace/beta',
+        minutesAgoIso(index),
+      ))
+      useSessionStore.setState({ sessions: recent.slice(0, 2) })
+      sessionsApiMock.listRecentHistory.mockResolvedValueOnce({ sessions: recent, nextCursor: null })
+
+      render(<Sidebar />)
+
+      const section = await screen.findByTestId('sidebar-recent-sessions-section')
+      const projectsHeader = screen.getByTestId('sidebar-projects-header')
+      expect(section.compareDocumentPosition(projectsHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(within(section).getByRole('heading', { name: 'Recent' })).toBeInTheDocument()
+      expect(within(section).getAllByTestId('sidebar-recent-session-row')).toHaveLength(5)
+      expect(within(section).getByText('Recent Thread 1')).toBeInTheDocument()
+      expect(within(section).queryByText('Recent Thread 6')).not.toBeInTheDocument()
+      // Recent rows are session-only: they never print the owning project.
+      expect(within(section).queryByText('alpha')).not.toBeInTheDocument()
+      expect(within(section).queryByText('beta')).not.toBeInTheDocument()
+
+      const collapseToggle = within(section).getByTestId('sidebar-recent-collapse-toggle')
+      fireEvent.click(collapseToggle)
+      expect(within(section).queryAllByTestId('sidebar-recent-session-row')).toHaveLength(0)
+      expect(collapseToggle).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.click(collapseToggle)
+      expect(within(section).getAllByTestId('sidebar-recent-session-row')).toHaveLength(5)
+      expect(collapseToggle).toHaveAttribute('aria-expanded', 'true')
+
+      const toggle = within(section).getByTestId('sidebar-recent-toggle')
+      expect(toggle).toHaveTextContent('Show more (5)')
+      fireEvent.click(toggle)
+
+      expect(within(section).getAllByTestId('sidebar-recent-session-row')).toHaveLength(10)
+      expect(within(section).getByText('Recent Thread 10')).toBeInTheDocument()
+      expect(within(section).queryByText('Recent Thread 11')).not.toBeInTheDocument()
+      expect(toggle).toHaveTextContent('Show less')
+
+      fireEvent.click(toggle)
+      expect(within(section).getAllByTestId('sidebar-recent-session-row')).toHaveLength(5)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Batch manage' }))
+      expect(screen.queryByTestId('sidebar-recent-sessions-section')).not.toBeInTheDocument()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Cancel batch mode' })[0]!)
+      expect(await screen.findByTestId('sidebar-recent-sessions-section')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Task view' }))
+      await waitFor(() => {
+        expect(screen.getByTestId('sidebar-task-list')).toBeInTheDocument()
+      })
+      const taskViewSection = screen.getByTestId('sidebar-recent-sessions-section')
+      expect(within(taskViewSection).getAllByTestId('sidebar-recent-session-row')).toHaveLength(5)
+      const taskHeader = screen.getByTestId('sidebar-projects-header')
+      expect(taskHeader).toHaveTextContent('Tasks')
+      expect(taskViewSection.compareDocumentPosition(taskHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Task view' }))
+      expect(await screen.findByTestId('sidebar-recent-sessions-section')).toBeInTheDocument()
+    })
+
+    it('excludes hidden projects and empty drafts from recent rows', async () => {
+      window.localStorage.setItem(PROJECT_HIDDEN_STORAGE_KEY, JSON.stringify(['/workspace/hidden']))
+      const visible = Array.from({ length: 12 }, (_, index) => makeSession(
+        `visible-${index + 1}`,
+        `Visible Thread ${index + 1}`,
+        index % 2 === 0 ? '/workspace/alpha' : '/workspace/beta',
+        minutesAgoIso(index + 2),
+      ))
+      const hidden = Array.from({ length: 8 }, (_, index) => makeSession(
+        `hidden-${index + 1}`,
+        `Hidden Thread ${index + 1}`,
+        '/workspace/hidden',
+        minutesAgoIso(index),
+      ))
+      const draft = {
+        ...makeSession('alpha-draft', 'Alpha Draft', '/workspace/alpha', minutesAgoIso(0)),
+        messageCount: 0,
+      }
+      const recent = [...hidden, draft, ...visible]
+      useSessionStore.setState({ sessions: visible.slice(0, 2) })
+      sessionsApiMock.listRecentHistory.mockResolvedValueOnce({ sessions: recent, nextCursor: 'recent-page-2' })
+
+      render(<Sidebar />)
+
+      const section = await screen.findByTestId('sidebar-recent-sessions-section')
+      expect(sessionsApiMock.listRecentHistory).toHaveBeenCalledTimes(1)
+      expect(within(section).getAllByTestId('sidebar-recent-session-row')).toHaveLength(5)
+      expect(within(section).queryByText('Hidden Thread 1')).not.toBeInTheDocument()
+      expect(within(section).queryByText('Alpha Draft')).not.toBeInTheDocument()
+
+      fireEvent.click(within(section).getByTestId('sidebar-recent-toggle'))
+      expect(within(section).getAllByTestId('sidebar-recent-session-row')).toHaveLength(10)
+      expect(within(section).getByText('Visible Thread 10')).toBeInTheDocument()
+      expect(within(section).queryByText('Visible Thread 11')).not.toBeInTheDocument()
+      expect(within(section).queryByText('Hidden Thread 1')).not.toBeInTheDocument()
+      expect(within(section).queryByText('Alpha Draft')).not.toBeInTheDocument()
+    })
+
+    it('opens a recent session and locates its row inside the owning project', async () => {
+      const scrolledElements: Element[] = []
+      const previousScrollIntoView = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function scrollIntoViewStub() {
+        scrolledElements.push(this)
+      }
+      const betaSessions = Array.from({ length: 7 }, (_, index) => makeSession(
+        `beta-${index + 1}`,
+        `Beta Thread ${index + 1}`,
+        '/workspace/beta-repo',
+        minutesAgoIso(index + 2),
+      ))
+      const alphaSession = makeSession(
+        'alpha-1',
+        'Alpha Thread',
+        '/workspace/alpha-repo',
+        minutesAgoIso(1),
+      )
+      const recent = [alphaSession, ...betaSessions]
+      window.localStorage.setItem(PROJECT_COLLAPSED_STORAGE_KEY, JSON.stringify(['/workspace/beta-repo']))
+      useSessionStore.setState({ sessions: recent.slice(0, 2) })
+      sessionsApiMock.listRecentHistory.mockResolvedValueOnce({ sessions: recent, nextCursor: null })
+
+      try {
+        render(<Sidebar />)
+
+        const section = await screen.findByTestId('sidebar-recent-sessions-section')
+        expect(screen.getByRole('button', { name: 'Expand beta-repo' })).toBeInTheDocument()
+        fireEvent.click(within(section).getByTestId('sidebar-recent-toggle'))
+
+        fireEvent.click(within(section).getByRole('button', { name: /Beta Thread 7/ }))
+
+        expect(connectToSession).toHaveBeenCalledWith('beta-7')
+        expect(useTabStore.getState().tabs.map((tab) => tab.sessionId)).toContain('beta-7')
+
+        const betaGroup = await screen.findByTestId('sidebar-project-group-workspace-beta-repo')
+        expect(within(betaGroup).getByRole('button', { name: 'Collapse beta-repo' })).toBeInTheDocument()
+        const projectRow = within(betaGroup).getByRole('button', { name: /Beta Thread 7/ })
+        await waitFor(() => {
+          expect(projectRow).toHaveFocus()
+        })
+        expect(scrolledElements).toContain(projectRow)
+        expect(JSON.parse(window.localStorage.getItem(PROJECT_COLLAPSED_STORAGE_KEY) ?? '[]')).toEqual([])
+      } finally {
+        Element.prototype.scrollIntoView = previousScrollIntoView
+      }
+    })
+
+    it('opens a recent session from task view, returns to the grouped view, and locates its project row', async () => {
+      const target = makeSession('target-1', 'Target Recent', '/workspace/target-repo', minutesAgoIso(1))
+      const other = makeSession('other-1', 'Other Recent', '/workspace/other-repo', minutesAgoIso(2))
+      useSessionStore.setState({ sessions: [target, other] })
+      sessionsApiMock.listRecentHistory.mockResolvedValueOnce({ sessions: [target, other], nextCursor: null })
+
+      render(<Sidebar />)
+
+      await screen.findByTestId('sidebar-recent-sessions-section')
+      fireEvent.click(screen.getByRole('button', { name: 'Task view' }))
+      await waitFor(() => {
+        expect(screen.getByTestId('sidebar-task-list')).toBeInTheDocument()
+      })
+
+      const recentSection = screen.getByTestId('sidebar-recent-sessions-section')
+      fireEvent.click(within(recentSection).getByRole('button', { name: /Target Recent/ }))
+
+      expect(connectToSession).toHaveBeenCalledWith('target-1')
+      await waitFor(() => {
+        expect(screen.queryByTestId('sidebar-task-list')).not.toBeInTheDocument()
+      })
+      const targetGroup = await screen.findByTestId('sidebar-project-group-workspace-target-repo')
+      const projectRow = within(targetGroup).getByRole('button', { name: /Target Recent/ })
+      await waitFor(() => {
+        expect(projectRow).toHaveFocus()
+      })
+    })
+  })
+
   describe('task view', () => {
     /**
      * 相对当天算，不用假时钟：`buildSidebarTaskGroups` 读 `Date.now()`，而
@@ -4207,7 +4392,7 @@ describe('Sidebar', () => {
       expect(within(weekGroup).getByRole('button', { name: /Other Week Session/ })).toBeInTheDocument()
     })
 
-    it('carries the running indicator over when the bell is pressed mid-run', async () => {
+    it('carries the running indicators over when the bell is pressed mid-run', async () => {
       seedSessions()
       useSessionStore.setState({
         sessions: [
@@ -4229,6 +4414,7 @@ describe('Sidebar', () => {
       // `^` 是必需的：`Other Yesterday Session` 也会匹配没锚定的模式。
       const projectRow = screen.getByRole('button', { name: /^Yesterday Session/ })
       expect(within(projectRow).getByLabelText('Session running')).toBeInTheDocument()
+      expect(within(projectRow).getByTestId('sidebar-running-spinner').querySelector('svg')).toHaveClass('animate-spin')
 
       await act(async () => { toggleBell() })
 
@@ -4236,8 +4422,9 @@ describe('Sidebar', () => {
       const taskRow = within(runningGroup).getByRole('button', { name: /^Yesterday Session/ })
       const runningDot = within(taskRow).getByLabelText('Session running')
       expect(runningDot).toBeInTheDocument()
-      // 分组视图那边是同一个脉冲小点，不是另画一个静止图标。
+      // 分组视图保留同一个脉冲小点，并在右侧继续转圈。
       expect(runningDot).toHaveClass('animate-pulse-dot')
+      expect(within(taskRow).getByTestId('sidebar-running-spinner').querySelector('svg')).toHaveClass('animate-spin')
 
       const yesterdayGroup = screen.getByTestId('sidebar-task-group-yesterday')
       expect(within(yesterdayGroup).queryByRole('button', { name: /^Yesterday Session/ })).not.toBeInTheDocument()
@@ -4280,7 +4467,7 @@ describe('Sidebar', () => {
       expect(within(row).getByLabelText('Session running')).toBeInTheDocument()
     })
 
-    it('marks a waiting session in the project view too, in place of the running spinner', () => {
+    it('marks a waiting session in the project view too, in place of the running indicators', () => {
       seedSessions()
       // 没有为它开 tab：侧边栏要能标出没有 tab 的会话，tab 栏那边看不到它。
       useChatStore.setState({
@@ -5648,7 +5835,7 @@ describe('Sidebar', () => {
       }
     })
 
-    it('loads paginated global recent history in Task View beyond the 6-per-project cap, supports retry and scroll pagination, and releases on exit', async () => {
+    it('loads paginated global recent history beyond the 6-per-project cap, supports retry and scroll pagination, and keeps it for the Recent group on exit', async () => {
       const base = new Date()
       base.setHours(12, 0, 0, 0)
       const alphaSessions = Array.from({ length: 10 }, (_, index) => (
@@ -5694,13 +5881,16 @@ describe('Sidebar', () => {
       })
       expect(screen.queryByTestId('sidebar-task-list-load-more')).not.toBeInTheDocument()
 
-      // Switching back to Project View releases the extra global pages while keeping the top 6.
+      // Switching back to Project View keeps the loaded global history for the
+      // Recent group instead of discarding the extra pages.
       fireEvent.click(screen.getByRole('button', { name: 'Task view' }))
-      await waitFor(() => {
-        expect(useSessionStore.getState().recentHistory.initialized).toBe(false)
-      })
+      const recentSection = await screen.findByTestId('sidebar-recent-sessions-section')
+      expect(useSessionStore.getState().recentHistory.initialized).toBe(true)
+      expect(within(recentSection).getAllByTestId('sidebar-recent-session-row')).toHaveLength(5)
+      fireEvent.click(within(recentSection).getByTestId('sidebar-recent-toggle'))
+      expect(within(recentSection).getByText('Alpha Task 10')).toBeInTheDocument()
       expect(useSessionStore.getState().sessions.map((s) => s.id)).toEqual(
-        alphaSessions.slice(0, 6).map((s) => s.id),
+        alphaSessions.map((s) => s.id),
       )
     })
 

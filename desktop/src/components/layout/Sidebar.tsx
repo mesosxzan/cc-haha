@@ -23,6 +23,8 @@ import { SidebarSessionCard } from './SidebarSessionCard'
 import { SidebarGitPrPopover } from './SidebarGitPrPopover'
 import { SidebarProjectGitPrBar } from './SidebarProjectGitPrBar'
 import { SidebarTaskList } from './SidebarTaskList'
+import { SidebarRecentList } from './SidebarRecentList'
+import { selectSidebarRecentSessions } from './sidebarRecentSessions'
 import { useGitPrStatusStore } from '@/stores/gitPrStatusStore'
 import { useSidebarGitPrStatuses } from '@/hooks/useSidebarGitPrStatuses'
 import {
@@ -274,6 +276,7 @@ export function Sidebar({
   const projectDisplayNameRevision = useProjectDisplayNameRevision()
   const suppressProjectClickRef = useRef<string | null>(null)
   const pendingLocateProjectKeyRef = useRef<string | null>(null)
+  const pendingLocateSessionIdRef = useRef<string | null>(null)
   const highlightProjectNonceRef = useRef(0)
   const highlightProjectTimerRef = useRef<number | null>(null)
   const sessionContextMenuRef = useRef<HTMLDivElement>(null)
@@ -435,6 +438,17 @@ export function Sidebar({
   const isTaskView = projectOrganization === 'time'
   const showInitialLoading = (isLoading || (isTaskView && recentHistory.isLoading)) && sessions.length === 0
   const showRefreshLoading = showInitialLoading
+  const showRecentSessions = sidebarOpen && !archiveView && !isBatchMode
+  const recentSessions = useMemo(
+    () => showRecentSessions
+      ? selectSidebarRecentSessions({
+          sessions: filteredSessions,
+          recentSessionIds: recentHistory.sessionIds,
+          hiddenProjectKeys,
+        })
+      : [],
+    [filteredSessions, hiddenProjectKeys, recentHistory.sessionIds, showRecentSessions],
+  )
   // Every index state is an implementation detail of how the list is loaded,
   // not something the user acts on. Even `degraded` only changes the source
   // the list is read from — the rows, their order, and search results stay
@@ -492,15 +506,15 @@ export function Sidebar({
     void fetchSessions()
   }, [fetchSessions, isLoading, liveActivity, sessionsById])
   useEffect(() => {
-    if (!isTaskView || archiveView) return
+    // The top-level Recent group reads the global recent page in both grouped
+    // and task views, so keep it loaded until the sidebar unmounts instead of
+    // releasing it on every view switch.
+    if (archiveView) return
+    if (!isTaskView && !showRecentSessions) return
     if (!recentHistory.initialized && !recentHistory.isLoading && !recentHistory.error) {
       void useSessionStore.getState().loadMoreRecentSessions()
     }
-  }, [archiveView, isTaskView, recentHistory.error, recentHistory.initialized, recentHistory.isLoading])
-  useEffect(() => {
-    if (isTaskView) return
-    useSessionStore.getState().releaseRecentHistory()
-  }, [isTaskView])
+  }, [archiveView, isTaskView, recentHistory.error, recentHistory.initialized, recentHistory.isLoading, showRecentSessions])
   useEffect(() => () => {
     useSessionStore.getState().releaseRecentHistory()
   }, [])
@@ -1602,7 +1616,7 @@ export function Sidebar({
     })
   }, [visibleProjectGroups])
 
-  const handleLocateProject = useCallback((projectKey: string) => {
+  const handleLocateProject = useCallback((projectKey: string, targetSessionId?: string) => {
     if (!useUIStore.getState().sidebarOpen) setSidebarOpen(true)
     setArchiveView(null)
 
@@ -1645,6 +1659,7 @@ export function Sidebar({
     }
 
     pendingLocateProjectKeyRef.current = projectKey
+    pendingLocateSessionIdRef.current = targetSessionId ?? null
     const nextNonce = ++highlightProjectNonceRef.current
     if (highlightProjectTimerRef.current !== null) {
       window.clearTimeout(highlightProjectTimerRef.current)
@@ -1677,6 +1692,7 @@ export function Sidebar({
     if (!targetKey || !sidebarOpen || isTaskView || archiveView) return
     if (!visibleProjectGroups.some((project) => project.key === targetKey)) {
       pendingLocateProjectKeyRef.current = null
+      pendingLocateSessionIdRef.current = null
       return
     }
     const scrollArea = sessionScrollAreaRef.current
@@ -1691,15 +1707,33 @@ export function Sidebar({
     }
     if (!targetSection) {
       pendingLocateProjectKeyRef.current = null
+      pendingLocateSessionIdRef.current = null
       return
     }
+    const targetSessionId = pendingLocateSessionIdRef.current
     pendingLocateProjectKeyRef.current = null
+    pendingLocateSessionIdRef.current = null
+    // Recent targets land on the concrete session row, including a pinned row
+    // outside the project group. Fall back to the project header when the row
+    // is not rendered (for example, its project list failed to load).
+    const targetRow = targetSessionId ? findSessionRow(scrollArea, targetSessionId) : null
+    const targetButton = targetRow?.querySelector<HTMLButtonElement>('button[type="button"]')
+    if (targetRow && targetButton) {
+      targetButton.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      targetButton.focus({ preventScroll: true })
+      return
+    }
     const headerButton = targetSection.querySelector<HTMLButtonElement>('[data-sidebar-project-header]')
     // Scroll the header button rather than the whole section so tall expanded
     // project groups do not push their title and highlight ring above the viewport.
     ;(headerButton ?? targetSection).scrollIntoView?.({ block: 'center', behavior: 'smooth' })
     headerButton?.focus({ preventScroll: true })
   }, [archiveView, highlightedProject, isTaskView, sidebarOpen, visibleProjectGroups])
+
+  const handleRecentSessionClick = useCallback((event: React.MouseEvent, session: SessionListItem) => {
+    handleSessionRowClick(event, session)
+    handleLocateProject(getSessionProjectKey(session), session.id)
+  }, [handleLocateProject, handleSessionRowClick])
 
   const toggleProjectSessionExpansion = useCallback((projectKey: string, shouldLoadMore = false) => {
     setExpandedProjectKeys((current) => {
@@ -2094,6 +2128,24 @@ export function Sidebar({
               data-testid="sidebar-session-scroll-area"
               className="sidebar-scroll-area group/sidebar-list min-h-0 flex-1 px-2 pb-16 pt-1"
             >
+              {showRecentSessions && (
+                <SidebarRecentList
+                  sessions={recentSessions}
+                  activeTabId={activeTabId}
+                  runningSessionIds={runningSessionIds}
+                  attentionSessionIds={attentionSessionIds}
+                  pinnedSessionIds={pinnedSessionIdSet}
+                  renamingId={renamingId}
+                  renameValue={renameValue}
+                  onRenameChange={setRenameValue}
+                  onFinishRename={handleFinishRename}
+                  onCancelRename={cancelRename}
+                  onSessionClick={handleRecentSessionClick}
+                  onSessionContextMenu={handleContextMenu}
+                  onSessionOpenMenu={handleOpenSessionMenu}
+                  t={t}
+                />
+              )}
               {/* Refresh and batch-manage used to sit beside the search box as
                   two full-size bordered buttons, which made them read as peers
                   of search. They are list maintenance, so they live with the

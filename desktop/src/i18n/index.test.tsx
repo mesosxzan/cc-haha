@@ -178,6 +178,17 @@ describe('useTranslation', () => {
     }
   })
 
+  it('localizes the sidebar Recent group and keeps its more count in every registered locale', () => {
+    for (const locale of ['en', 'zh', 'zh-TW', 'jp', 'kr'] as const) {
+      expect(translate(locale, 'sidebar.recentSessions'), `${locale} is missing sidebar.recentSessions`)
+        .not.toBe('sidebar.recentSessions')
+      expect(translate(locale, 'sidebar.recentShowMore', { count: 3 }), `${locale} drops the more count`)
+        .toContain('3')
+      expect(translate(locale, 'sidebar.recentShowLess'), `${locale} is missing sidebar.recentShowLess`)
+        .not.toBe('sidebar.recentShowLess')
+    }
+  })
+
   it('unifies sidebar.extensions and Plugins hub copy across all locales without reverting to legacy Skills · Connectors', () => {
     expect(translate('zh', 'sidebar.extensions')).toBe('插件')
     expect(translate('en', 'sidebar.extensions')).toBe('Plugins')

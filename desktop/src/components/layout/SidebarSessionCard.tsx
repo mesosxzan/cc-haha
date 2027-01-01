@@ -4,6 +4,7 @@ import { ModelBrandIcon } from '@/components/composite/ModelBrandIcon'
 import { SessionScheduleMark } from '@/components/tasks/SessionScheduleMark'
 import { StatusDot } from '@/components/ui/Badge'
 import { IconButton } from '@/components/ui/IconButton'
+import { Spinner } from '@/components/ui/Spinner'
 import { ANTIGRAVITY_ACP_PROVIDER_ID } from '@/constants/antigravityAcp'
 import { formatRelativeTime } from '@/lib/formatRelativeTime'
 import {
@@ -28,7 +29,7 @@ const ICON_STROKE = 1.75
 
 export type SidebarSessionCardProps = {
   session: SessionListItem
-  variant: 'project' | 'task'
+  variant: 'project' | 'task' | 'recent'
   /** Owning project/workspace label, displayed on Line 1 in task view. */
   workspaceLabel?: string
   isPinned?: boolean
@@ -57,6 +58,8 @@ export type SidebarSessionCardProps = {
  * - Project view: Line 1 shows the thread title + live status/relative time
  *   aligned under the project folder (`pl-8`); Line 2 shows worktree /
  *   missing-dir badges and collapses compactly when empty.
+ * - Recent group: a single-line, unindented thread title + relative time
+ *   without workspace or metadata badges.
  * - Hovering or focusing (`focus-within`, Safari 15-safe) swaps the trailing
  *   relative time for a crisp quick-actions trigger with zero layout shift.
  */
@@ -87,12 +90,15 @@ export function SidebarSessionCard({
   const gitPrPresentation = gitPrStatus
     ? formatGitPrPillPresentation(gitPrStatus, t, { isWorktree })
     : null
-  const hasMetadataRow = Boolean(gitPrPresentation) || isWorktree || isMissingDir
+  const hasMetadataRow = variant !== 'recent' && (Boolean(gitPrPresentation) || isWorktree || isMissingDir)
   const title = session.title || t('tabs.untitled')
   const showHoverSwap = Boolean(!isBatchMode && !needsAttention && onOpenMenu)
   const showGitPrDetailsTrigger = Boolean(
     gitPrPresentation && gitPrStatus && onGitPrOpenPopover && !isBatchMode,
   )
+  // Waiting on the user outranks running: a session parked on a permission
+  // card is not executing, so neither running indicator renders.
+  const showRunning = isRunning && !needsAttention
 
   const pinnedMark = isPinned ? (
     <span
@@ -105,11 +111,11 @@ export function SidebarSessionCard({
   ) : null
 
   // Leading "in progress" marker: a pulsing info dot on the left edge of the
-  // row. Waiting on the user outranks running (a session parked on a
-  // permission card is not executing), so the attention badge owns that state.
-  // Ordered visually first but kept after the title in DOM so accessible names
-  // still lead with the thread title (see the task-variant comment below).
-  const runningMark = isRunning && !needsAttention ? (
+  // row. Ordered visually first but kept after the title in DOM so accessible
+  // names still lead with the thread title (see the task-variant comment
+  // below). The trailing spinner is decorative so screen readers hear the
+  // running state once.
+  const runningMark = showRunning ? (
     <StatusDot
       tone="info"
       size="sm"
@@ -143,12 +149,16 @@ export function SidebarSessionCard({
   const metaSwapClass = showHoverSwap
     ? 'transition-opacity duration-150 group-hover/session-row:opacity-0 group-focus-within/session-row:opacity-0'
     : ''
+  // Keep the hover actions clear of the trailing spinner: row right padding
+  // (project pr-2 = 8px, task/recent px-2.5 = 10px) + spinner slot 16px + gap 4px.
+  const hoverMenuOffsetClass = showRunning
+    ? variant === 'project'
+      ? 'right-[28px]'
+      : 'right-[30px]'
+    : 'right-1.5'
 
   const statusMeta = (
-    <span
-      className={`ml-auto flex h-4 flex-shrink-0 items-center justify-end gap-1 whitespace-nowrap text-[11px] font-normal tabular-nums text-[var(--color-text-tertiary)] ${metaSwapClass}`}
-      title={updatedLabel}
-    >
+    <span className="ml-auto flex h-4 flex-shrink-0 items-center justify-end gap-1 whitespace-nowrap text-[11px] font-normal tabular-nums text-[var(--color-text-tertiary)]">
       {needsAttention ? (
         <span className="flex min-w-0 items-center gap-1 font-medium text-[var(--color-on-warning-container)]">
           <SessionAttentionMark label={t('sidebar.sessionNeedsAttention')} />
@@ -157,7 +167,24 @@ export function SidebarSessionCard({
           </span>
         </span>
       ) : (
-        <span className="flex-shrink-0">{relativeTime}</span>
+        <>
+          <span
+            className={`inline-flex min-w-5 flex-shrink-0 justify-end whitespace-nowrap ${metaSwapClass}`}
+            title={updatedLabel}
+          >
+            {relativeTime}
+          </span>
+          {showRunning ? (
+            <span
+              aria-hidden="true"
+              title={t('sidebar.sessionRunning')}
+              data-testid="sidebar-running-spinner"
+              className="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center text-[var(--color-info)]"
+            >
+              <Spinner size={12} />
+            </span>
+          ) : null}
+        </>
       )}
     </span>
   )
@@ -329,7 +356,7 @@ export function SidebarSessionCard({
 
       {showHoverSwap && onOpenMenu ? (
         <span
-          className={`pointer-events-none absolute right-1.5 ${variant === 'task' ? 'top-1' : 'top-[5px]'} opacity-0 transition-opacity duration-150 group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100 group-focus-within/session-row:pointer-events-auto group-focus-within/session-row:opacity-100`}
+          className={`pointer-events-none absolute ${hoverMenuOffsetClass} ${variant === 'task' ? 'top-1' : 'top-[5px]'} opacity-0 transition-opacity duration-150 group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100 group-focus-within/session-row:pointer-events-auto group-focus-within/session-row:opacity-100`}
         >
           <IconButton
             icon={<Ellipsis size={13} strokeWidth={ICON_STROKE} aria-hidden="true" />}

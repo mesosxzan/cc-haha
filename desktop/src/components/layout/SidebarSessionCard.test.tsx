@@ -98,6 +98,36 @@ describe('SidebarSessionCard', () => {
     expect(onClick).not.toHaveBeenCalled()
   })
 
+  it('renders the recent variant as a single-line unindented row without project or metadata badges', () => {
+    render(
+      <div className="group/session-row relative mb-px">
+        <SidebarSessionCard
+          session={makeSession({
+            workDir: '/workspace/alpha/.claude/worktrees/ui-texture',
+            workDirExists: false,
+            workspaceState: 'missing',
+          })}
+          variant="recent"
+          isActive={false}
+          isSelected={false}
+          isRunning={false}
+          needsAttention={false}
+          isBatchMode={false}
+          onClick={vi.fn()}
+          onContextMenu={vi.fn()}
+          t={t}
+        />
+      </div>,
+    )
+
+    const row = screen.getByRole('button', { name: /^Fix sidebar layout/ })
+    expect(row).toHaveClass('px-2.5')
+    expect(row).not.toHaveClass('pl-8')
+    expect(within(row).queryByTestId('sidebar-worktree-badge')).not.toBeInTheDocument()
+    expect(within(row).queryByText('Directory missing')).not.toBeInTheDocument()
+    expect(row.children).toHaveLength(1)
+  })
+
   it('expands the adaptive metadata row for worktree and missing-directory sessions in task view', () => {
     render(
       <div className="group/session-row relative mb-px">
@@ -588,7 +618,7 @@ describe('SidebarSessionCard', () => {
     expect(within(prPill).getByText('CI failed (2)')).toBeInTheDocument()
   })
 
-  it.each(['project', 'task'] as const)('leads a running %s row with a pulsing in-progress dot', (variant) => {
+  it.each(['project', 'task', 'recent'] as const)('keeps the pulsing dot and adds a persistent trailing spinner on a running %s row', (variant) => {
     render(
       <div className="group/session-row relative mb-px">
         <SidebarSessionCard
@@ -600,6 +630,7 @@ describe('SidebarSessionCard', () => {
           isRunning
           needsAttention={false}
           isBatchMode={false}
+          onOpenMenu={vi.fn()}
           onClick={vi.fn()}
           onContextMenu={vi.fn()}
           t={t}
@@ -614,11 +645,27 @@ describe('SidebarSessionCard', () => {
     expect(dot).toBe(within(row).getByLabelText('Session running'))
     expect(dot).toHaveAttribute('role', 'status')
     expect(dot).toHaveClass('h-1.5', 'w-1.5', 'bg-[var(--color-info)]', 'animate-pulse-dot', 'order-first')
-    // The old trailing spinner is gone: one running indicator, not two.
-    expect(row.querySelector('.animate-spin')).toBeNull()
+
+    // The trailing spinner is the rightmost visual marker and is decorative:
+    // the dot already announces the running state once.
+    const spinner = within(row).getByTestId('sidebar-running-spinner')
+    expect(within(row).getAllByLabelText('Session running')).toHaveLength(1)
+    expect(spinner).toHaveAttribute('aria-hidden', 'true')
+    expect(spinner).toHaveAttribute('title', 'Session running')
+    expect(spinner).toHaveClass('h-4', 'w-4', 'text-[var(--color-info)]')
+    expect(spinner.querySelector('svg')).toHaveClass('animate-spin')
+    expect(spinner.parentElement?.lastElementChild).toBe(spinner)
+
+    // Hover/focus swaps the relative time for the actions trigger, but the
+    // spinner sits outside that fade so execution stays visible.
+    const timeMeta = within(row).getByTitle(/^last updated/)
+    expect(timeMeta.className).toContain('group-hover/session-row:opacity-0')
+    expect(spinner.className).not.toContain('opacity-0')
+    const more = screen.getByRole('button', { name: 'More actions' })
+    expect(more.parentElement).toHaveClass(variant === 'project' ? 'right-[28px]' : 'right-[30px]')
   })
 
-  it('omits the in-progress dot from idle rows', () => {
+  it('omits both running indicators from idle rows', () => {
     render(
       <div className="group/session-row relative mb-px">
         <SidebarSessionCard
@@ -636,9 +683,11 @@ describe('SidebarSessionCard', () => {
       </div>,
     )
     expect(screen.queryByTestId('sidebar-running-dot')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sidebar-running-spinner')).not.toBeInTheDocument()
+    expect(document.querySelector('.animate-spin')).toBeNull()
   })
 
-  it('lets waiting-for-approval outrank the in-progress dot', () => {
+  it('lets waiting-for-approval outrank both running indicators', () => {
     render(
       <div className="group/session-row relative mb-px">
         <SidebarSessionCard
@@ -657,5 +706,6 @@ describe('SidebarSessionCard', () => {
     )
     expect(screen.getByLabelText('Waiting for your approval')).toBeInTheDocument()
     expect(screen.queryByTestId('sidebar-running-dot')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sidebar-running-spinner')).not.toBeInTheDocument()
   })
 })
